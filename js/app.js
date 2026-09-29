@@ -1,0 +1,783 @@
+import {
+  signIn, signOut, onUser, listSnapshots, saveSnapshot, deleteSnapshot, localList, localClear,
+  getSettings, saveSettings, localSettings,
+} from './db.js'
+import { sampleSnapshots } from './sample.js'
+
+const $ = (s, el = document) => el.querySelector(s)
+const $$ = (s, el = document) => [...el.querySelectorAll(s)]
+
+const CATS = [
+  { key: 'cash', label: 'Ngân hàng', color: '--s1' },
+  { key: 'gold', label: 'Vàng', color: '--s2' },
+  { key: 'stocks', label: 'Cổ phiếu', color: '--s3' },
+]
+
+const state = { user: null, snaps: [], settings: {}, range: 0, editing: null }
+const charts = {}
+
+// ---------- Format helpers ----------
+const vnd = (n) => new Intl.NumberFormat('vi-VN').format(Math.round(n || 0)) + ' ₫'
+const compact = (n) => {
+  const a = Math.abs(n)
+  const f = (v, d) => String(+v.toFixed(d)).replace('.', ',')
+  if (a >= 1e9) return f(n / 1e9, 2) + ' tỷ'
+  if (a >= 1e6) return f(n / 1e6, 1) + ' tr'
+  if (a >= 1e3) return f(n / 1e3, 0) + 'k'
+  return String(Math.round(n))
+}
+const pct = (n) => (n >= 0 ? '+' : '') + n.toFixed(1).replace('.', ',') + '%'
+const fmtDate = (d) => d.split('-').reverse().join('/')
+const today = () => {
+  const d = new Date()
+  return new Date(d - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10)
+}
+const parseMoney = (s) => Number(String(s).replace(/[^\d]/g, '')) || 0
+const fmtMoneyInput = (n) => (n ? new Intl.NumberFormat('vi-VN').format(n) : '')
+const cssVar = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim()
+
+function toast(msg) {
+  const t = $('#toast')
+  t.textContent = msg
+  t.classList.add('show')
+  clearTimeout(toast._t)
+  toast._t = setTimeout(() => t.classList.remove('show'), 2400)
+}
+
+const sum = (arr, f) => (arr || []).reduce((a, r) => a + f(r), 0)
+
+function computeTotals(s) {
+  const cash = sum(s.cash, (r) => r.amount || 0)
+  const gold = sum(s.gold, (r) => (r.chi || 0) * (r.price || 0))
+  const stocks = sum(s.stocks, (r) => (r.qty || 0) * (r.price || 0))
+  // Vốn = tiền tự bỏ vào: ngân hàng + giá vốn TB × số lượng (thiếu giá vốn → coi như bằng giá hiện tại)
+  const goldCost = sum(s.gold, (r) => (r.chi || 0) * (r.cost || r.price || 0))
+  const stocksCost = sum(s.stocks, (r) => (r.qty || 0) * (r.cost || r.price || 0))
+  const total = cash + gold + stocks
+  const capital = cash + goldCost + stocksCost
+  return { cash, gold, stocks, total, goldCost, stocksCost, capital, gain: total - capital }
+}
+
+// Thay đổi giữa 2 lần ghi nhận = tiết kiệm thêm (vốn tăng) + do giá (lãi/lỗ chưa chốt thay đổi)
+const flowBetween = (a, b) => ({ saved: b.capital - a.capital, market: b.gain - a.gain })
+
+const monthsBetween = (d1, d2) => {
+  const [y1, m1, a1] = d1.split('-').map(Number), [y2, m2, a2] = d2.split('-').map(Number)
+  return (y2 - y1) * 12 + (m2 - m1) + (a2 - a1) / 30
+}
+const addMonths = (date, n) => {
+  const [y, m] = date.split('-').map(Number)
+  const d = new Date(y, m - 1 + Math.ceil(n), 1)
+  return `${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()}`
+}
+const signed = (n) => (n >= 0 ? '+' : '−') + compact(Math.abs(n))
+const monthLabel = (date) => `T${+date.slice(5, 7)}/${date.slice(2, 4)}`
+
+// ---------- Auth / chế độ lưu ----------
+// Không đăng nhập (guest) → lưu localStorage trên máy. Đăng nhập → Firestore.
+const uid = () => state.user?.uid || null
+const GUEST_KEY = 'sr-guest'
+const isGuest = () => { try { return localStorage.getItem(GUEST_KEY) === '1' } catch (e) { return false } }
+let justSignedIn = false
+
+async function login(errEl) {
+  if (errEl) errEl.textContent = ''
+  justSignedIn = true
+  startAuth()
+  try { await signIn() } catch (e) {
+    justSignedIn = false
+    if (e.code !== 'auth/popup-closed-by-user') (errEl ? (errEl.textContent = e.message) : toast(e.message))
+  }
+}
+$('#btn-login').onclick = () => login($('#login-error'))
+$('#btn-login-top').onclick = () => login()
+$('#btn-login-banner').onclick = () => login()
+$('#btn-guest').onclick = () => {
+  try { localStorage.setItem(GUEST_KEY, '1') } catch (e) {}
+  showApp()
+}
+$('#btn-logout').onclick = async () => {
+  try { localStorage.removeItem(GUEST_KEY) } catch (e) {}
+  if (state.user) return signOut() // onUser(null) sẽ đưa về màn hình đăng nhập
+  showLogin()
+}
+
+function showLogin() {
+  $('#app').classList.add('hidden')
+  $('#login').classList.remove('hidden')
+}
+const hideLoading = () => $('#loading').classList.add('hidden')
+
+// Firebase Auth chỉ khởi động khi không ở chế độ trên máy, hoặc khi bấm đăng nhập
+let authStarted = false
+function startAuth() {
+  if (authStarted) return
+  authStarted = true
+  onUser(async (u) => {
+    state.user = u
+    if (u) {
+      try { localStorage.removeItem(GUEST_KEY) } catch (e) {}
+      if (justSignedIn) await offerUpload()
+      justSignedIn = false
+      await showApp()
+    } else if (!isGuest()) showLogin()
+    hideLoading()
+  }).catch((e) => {
+    console.error(e)
+    authStarted = false
+    $('#login-error').textContent = 'Không kết nối được Firebase — vẫn có thể dùng chế độ trên máy.'
+    if (!isGuest()) showLogin()
+    hideLoading()
+  })
+}
+
+// Vừa đăng nhập mà trên máy có dữ liệu → hỏi đẩy lên cloud
+async function offerUpload() {
+  const local = localList()
+  if (!local.length) return
+  if (!confirm(`Trên máy có ${local.length} ghi nhận chưa lưu cloud. Đẩy lên tài khoản này?\n(Ngày trùng sẽ ghi đè bản trên cloud.)`)) return
+  try {
+    for (const s of local) await saveSnapshot(uid(), s)
+    localClear()
+    const ls = localSettings()
+    if (ls.goal && !(await getSettings(uid())).goal) await saveSettings(uid(), ls)
+    toast(`Đã đẩy ${local.length} ghi nhận lên cloud ✓`)
+  } catch (e) {
+    console.error(e)
+    toast('Đẩy lên cloud thất bại: ' + (e.code || e.message))
+  }
+}
+
+async function showApp() {
+  const u = state.user
+  $('#login').classList.add('hidden')
+  $('#app').classList.remove('hidden')
+  $('#mode-badge').textContent = u ? 'Cloud' : 'Trên máy'
+  $('#mode-badge').className = 'badge ' + (u ? 'badge-cloud' : 'badge-local')
+  $('#mode-badge').title = u ? 'Đang lưu trên Firestore: ' + (u.email || '') : 'Đang lưu trong trình duyệt này'
+  $('#guest-banner').classList.toggle('hidden', !!u)
+  $('#btn-login-top').classList.toggle('hidden', !!u)
+  $('#avatar').classList.toggle('hidden', !u?.photoURL)
+  $('#avatar').src = u?.photoURL || ''
+  $('#avatar').title = u?.email || ''
+  $('#btn-logout').textContent = u ? 'Đăng xuất' : 'Thoát'
+  await reload()
+  resetForm()
+}
+
+async function reload() {
+  try {
+    ;[state.snaps, state.settings] = await Promise.all([listSnapshots(uid()), getSettings(uid())])
+  } catch (e) {
+    console.error(e)
+    toast('Không tải được dữ liệu: ' + (e.code || e.message))
+  }
+  renderOverview()
+  renderHistory()
+  renderReminder()
+}
+
+// ---------- Tabs ----------
+function goto(tab) {
+  $$('.tab').forEach((b) => b.classList.toggle('active', b.dataset.tab === tab))
+  $$('.page').forEach((p) => p.classList.toggle('active', p.id === 'tab-' + tab))
+  if (tab === 'overview') renderCharts()
+  window.scrollTo({ top: 0 })
+}
+$$('.tab').forEach((b) => (b.onclick = () => goto(b.dataset.tab)))
+$$('[data-goto]').forEach((b) => (b.onclick = () => goto(b.dataset.goto)))
+
+// ---------- Theme ----------
+$('#btn-theme').onclick = () => {
+  const dark = document.documentElement.dataset.theme
+    ? document.documentElement.dataset.theme === 'dark'
+    : matchMedia('(prefers-color-scheme: dark)').matches
+  const next = dark ? 'light' : 'dark'
+  document.documentElement.dataset.theme = next
+  try { localStorage.setItem('sr-theme', next) } catch (e) {}
+  renderCharts()
+}
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => renderCharts())
+document.fonts?.ready.then(() => renderCharts())
+
+// ---------- Overview ----------
+function renderOverview() {
+  const snaps = state.snaps
+  const has = snaps.length > 0
+  $('#empty-state').classList.toggle('hidden', has)
+  $('#empty-cloud').classList.toggle('hidden', !state.user)
+  $('#empty-guest').classList.toggle('hidden', !!state.user)
+  $('#overview-content').classList.toggle('hidden', !has)
+  if (!has) return
+
+  const last = snaps.at(-1)
+  const lt = computeTotals(last)
+  const prev = snaps.at(-2)
+  $('#hero-total').textContent = vnd(lt.total)
+  $('#hero-date').textContent = '· ' + fmtDate(last.date)
+
+  const d = $('#hero-delta')
+  if (prev) {
+    const p = computeTotals(prev)
+    const diff = lt.total - p.total
+    d.className = 'delta ' + (diff >= 0 ? 'up' : 'down')
+    d.innerHTML = `${diff >= 0 ? '▲' : '▼'} ${vnd(Math.abs(diff))} (${p.total ? pct((diff / p.total) * 100) : '—'})
+      <span class="muted">so với ${fmtDate(prev.date)}</span>`
+    const f = flowBetween(p, lt)
+    $('#hero-flow').innerHTML = `<span><i class="swatch s4"></i>Tiết kiệm thêm <b>${signed(f.saved)}</b></span>
+      <span><i class="swatch s5"></i>Do giá <b>${signed(f.market)}</b></span>`
+  } else {
+    d.className = 'delta'
+    d.innerHTML = '<span class="muted">Lần ghi nhận đầu tiên</span>'
+    $('#hero-flow').innerHTML = ''
+  }
+
+  const ft = computeTotals(snaps[0])
+  const growth = lt.total - ft.total
+  const months = monthsBetween(snaps[0].date, last.date)
+  const upDown = (n) => `<span class="${n >= 0 ? 'up' : 'down'}">${signed(n)}</span>`
+  $('#since-start').innerHTML = snaps.length > 1 ? upDown(growth) : '—'
+  $('#avg-save').innerHTML = months >= 0.5 ? upDown((lt.capital - ft.capital) / months) : '—'
+  $('#total-gain').innerHTML = lt.gain ? upDown(lt.gain) : '0'
+
+  for (const c of CATS) {
+    $('#tile-' + c.key).textContent = vnd(lt[c.key])
+    const share = lt.total ? (lt[c.key] / lt.total) * 100 : 0
+    let sub = `${share.toFixed(1).replace('.', ',')}% tổng tài sản`
+    if (c.key === 'gold') {
+      const chi = (last.gold || []).reduce((a, r) => a + (r.chi || 0), 0)
+      if (chi) sub = `${String(+chi.toFixed(2)).replace('.', ',')} chỉ · ` + sub
+    }
+    if (c.key === 'stocks') {
+      const n = (last.stocks || []).filter((r) => r.qty).length
+      if (n) sub = `${n} mã · ` + sub
+    }
+    const cost = c.key === 'gold' ? lt.goldCost : c.key === 'stocks' ? lt.stocksCost : 0
+    if (cost && lt[c.key] !== cost) {
+      const g = lt[c.key] - cost
+      sub += ` · <span class="${g >= 0 ? 'up' : 'down'}">${g >= 0 ? 'lãi' : 'lỗ'} ${compact(Math.abs(g))} (${pct((g / cost) * 100)})</span>`
+    }
+    $('#tile-' + c.key + '-sub').innerHTML = sub
+  }
+
+  $('#alloc-bar').innerHTML = CATS.filter((c) => lt[c.key] > 0)
+    .map((c) => `<div style="width:${(lt[c.key] / lt.total) * 100}%;background:var(${c.color})" title="${c.label}: ${vnd(lt[c.key])}"></div>`)
+    .join('')
+  $('#alloc-legend').innerHTML = CATS.map((c) =>
+    `<span><i class="swatch" style="background:var(${c.color})"></i>${c.label} <b>${lt.total ? ((lt[c.key] / lt.total) * 100).toFixed(1).replace('.', ',') : 0}%</b></span>`
+  ).join('')
+  $('#stack-legend').innerHTML = CATS.map((c) =>
+    `<span><i class="swatch" style="background:var(${c.color})"></i>${c.label}</span>`
+  ).join('')
+
+  renderGoal()
+  renderCharts()
+}
+
+$$('#range button').forEach((b) => (b.onclick = () => {
+  $$('#range button').forEach((x) => x.classList.toggle('active', x === b))
+  state.range = +b.dataset.range
+  renderCharts()
+}))
+
+function rangedSnaps() {
+  if (!state.range) return state.snaps
+  const d = new Date()
+  d.setMonth(d.getMonth() - state.range)
+  const from = d.toISOString().slice(0, 10)
+  return state.snaps.filter((s) => s.date >= from)
+}
+
+// Vertical crosshair line at the hovered x
+const crosshair = {
+  id: 'crosshair',
+  afterDatasetsDraw(chart) {
+    const a = chart.tooltip?.getActiveElements?.()
+    if (!a?.length) return
+    const x = a[0].element.x
+    const { top, bottom } = chart.chartArea
+    const ctx = chart.ctx
+    ctx.save()
+    ctx.strokeStyle = cssVar('--muted')
+    ctx.lineWidth = 1
+    ctx.setLineDash([3, 3])
+    ctx.beginPath(); ctx.moveTo(x, top); ctx.lineTo(x, bottom); ctx.stroke()
+    ctx.restore()
+  },
+}
+
+function baseOptions() {
+  const grid = cssVar('--grid'), muted = cssVar('--muted'), text = cssVar('--text')
+  return {
+    responsive: true,
+    maintainAspectRatio: false,
+    animation: { duration: 300 },
+    interaction: { mode: 'index', intersect: false },
+    plugins: {
+      legend: { display: false },
+      tooltip: {
+        backgroundColor: cssVar('--surface'),
+        titleColor: text,
+        bodyColor: cssVar('--text-2'),
+        borderColor: cssVar('--border'),
+        borderWidth: 1,
+        padding: 12,
+        boxPadding: 4,
+        usePointStyle: true,
+        titleFont: { family: 'Be Vietnam Pro', weight: '600' },
+        bodyFont: { family: 'Be Vietnam Pro' },
+      },
+    },
+    scales: {
+      x: { grid: { display: false }, border: { color: grid }, ticks: { color: muted, maxRotation: 0, autoSkipPadding: 16 } },
+      y: {
+        grid: { color: grid }, border: { display: false },
+        ticks: { color: muted, callback: (v) => compact(v), maxTicksLimit: 6 },
+      },
+    },
+  }
+}
+
+function renderCharts() {
+  if (!$('#tab-overview').classList.contains('active') || !state.snaps.length) return
+  if (!window.Chart) return
+  Chart.defaults.font.family = 'Be Vietnam Pro'
+  const snaps = rangedSnaps()
+  const labels = snaps.map((s) => monthLabel(s.date))
+  const totals = snaps.map(computeTotals)
+  const accent = cssVar('--accent'), surface = cssVar('--surface'), text2 = cssVar('--text-2')
+
+  charts.total?.destroy()
+  const ctx = $('#chart-total').getContext('2d')
+  const grad = ctx.createLinearGradient(0, 0, 0, 300)
+  grad.addColorStop(0, accent + '33')
+  grad.addColorStop(1, accent + '00')
+  const opts = baseOptions()
+  opts.plugins.tooltip.callbacks = {
+    title: (i) => fmtDate(snaps[i[0].dataIndex].date),
+    label: (i) => ` ${i.dataset.label}: ${vnd(i.raw)}`,
+    footer: (i) => {
+      const t = totals[i[0].dataIndex]
+      return `Lãi/lỗ do giá: ${t.gain >= 0 ? '+' : '−'}${vnd(Math.abs(t.gain))}`
+    },
+  }
+  opts.plugins.tooltip.footerColor = text2
+  opts.plugins.tooltip.footerFont = { family: 'Be Vietnam Pro', weight: '500' }
+  charts.total = new Chart(ctx, {
+    type: 'line',
+    data: {
+      labels,
+      datasets: [{
+        label: 'Tổng tài sản',
+        data: totals.map((t) => t.total),
+        borderColor: accent, backgroundColor: grad, fill: true, borderWidth: 2, tension: 0.3,
+        pointRadius: snaps.length > 30 ? 0 : 3, pointHoverRadius: 5,
+        pointBackgroundColor: accent, pointBorderColor: surface, pointBorderWidth: 2,
+      }, {
+        label: 'Vốn tự bỏ vào',
+        data: totals.map((t) => t.capital),
+        borderColor: text2, borderDash: [5, 4], borderWidth: 2, tension: 0.3, fill: false,
+        pointRadius: 0, pointHoverRadius: 4, pointBackgroundColor: text2, pointBorderColor: surface, pointBorderWidth: 2,
+      }],
+    },
+    options: opts,
+    plugins: [crosshair],
+  })
+
+  charts.stack?.destroy()
+  const sopts = baseOptions()
+  sopts.scales.y.stacked = true
+  sopts.scales.y.beginAtZero = true
+  sopts.scales.x.stacked = true
+  sopts.plugins.tooltip.itemSort = (a, b) => a.datasetIndex - b.datasetIndex
+  sopts.plugins.tooltip.callbacks = {
+    title: (i) => fmtDate(snaps[i[0].dataIndex].date),
+    label: (i) => ` ${i.dataset.label}: ${vnd(i.raw)}`,
+    footer: (i) => 'Tổng: ' + vnd(totals[i[0].dataIndex].total),
+  }
+  sopts.plugins.tooltip.footerColor = cssVar('--text')
+  charts.stack = new Chart($('#chart-stack'), {
+    type: 'line',
+    data: {
+      labels,
+      datasets: CATS.map((c) => ({
+        label: c.label,
+        data: totals.map((t) => t[c.key]),
+        borderColor: cssVar(c.color),
+        backgroundColor: cssVar(c.color) + '59',
+        fill: true, borderWidth: 2, tension: 0.3,
+        pointRadius: 0, pointHoverRadius: 5,
+        pointBackgroundColor: cssVar(c.color), pointBorderColor: surface, pointBorderWidth: 2,
+      })),
+    },
+    options: sopts,
+    plugins: [crosshair],
+  })
+
+  // Tiết kiệm thêm vs do giá: tính trên toàn bộ lịch sử rồi mới lọc theo khoảng thời gian
+  const all = state.snaps.map(computeTotals)
+  const flows = state.snaps.slice(1).map((sn, i) => ({ date: sn.date, ...flowBetween(all[i], all[i + 1]) }))
+    .filter((f) => snaps.some((x) => x.date === f.date))
+  charts.flow?.destroy()
+  const fopts = baseOptions()
+  fopts.interaction = { mode: 'index', intersect: false }
+  fopts.scales.y.grid.color = (c) => (c.tick.value === 0 ? cssVar('--muted') : cssVar('--grid'))
+  fopts.plugins.tooltip.callbacks = {
+    title: (i) => {
+      const k = i[0].dataIndex
+      const prevDate = state.snaps[state.snaps.findIndex((x) => x.date === flows[k].date) - 1].date
+      return `${fmtDate(prevDate)} → ${fmtDate(flows[k].date)}`
+    },
+    label: (i) => ` ${i.dataset.label}: ${i.raw >= 0 ? '+' : '−'}${vnd(Math.abs(i.raw))}`,
+    footer: (i) => {
+      const f = flows[i[0].dataIndex], t = f.saved + f.market
+      return `Tổng thay đổi: ${t >= 0 ? '+' : '−'}${vnd(Math.abs(t))}`
+    },
+  }
+  fopts.plugins.tooltip.footerColor = cssVar('--text')
+  const bar = (label, key, color) => ({
+    label, data: flows.map((f) => f[key]), backgroundColor: cssVar(color),
+    borderRadius: 4, borderSkipped: false, maxBarThickness: 22, categoryPercentage: 0.7, barPercentage: 0.9,
+  })
+  charts.flow = new Chart($('#chart-flow'), {
+    type: 'bar',
+    data: { labels: flows.map((f) => monthLabel(f.date)), datasets: [bar('Tiết kiệm thêm', 'saved', '--s4'), bar('Do giá', 'market', '--s5')] },
+    options: fopts,
+  })
+}
+
+// ---------- Mục tiêu ----------
+function renderGoal() {
+  const goal = state.settings.goal
+  const editing = !$('#goal-form').classList.contains('hidden')
+  $('#goal-empty').classList.toggle('hidden', !!goal || editing)
+  $('#goal-body').classList.toggle('hidden', !goal || editing)
+  $('#btn-goal-edit').classList.toggle('hidden', editing)
+  $('#btn-goal-edit').textContent = goal ? 'Sửa' : 'Đặt mục tiêu'
+  if (!goal || !state.snaps.length) return
+
+  const snaps = state.snaps, last = snaps.at(-1)
+  const now = computeTotals(last).total
+  const left = Math.max(0, goal.amount - now)
+  const ratio = Math.min(1, now / goal.amount)
+  const [gy, gm] = goal.deadline.split('-').map(Number)
+  $('#goal-now').textContent = vnd(now)
+  $('#goal-target').textContent = compact(goal.amount)
+  $('#goal-deadline').textContent = `${gm}/${gy}`
+  $('#goal-pct').textContent = (ratio * 100).toFixed(1).replace('.', ',') + '%'
+  $('#goal-bar').style.width = ratio * 100 + '%'
+  $('#goal-left').textContent = left ? compact(left) : '0'
+
+  // Số tháng còn lại tính từ lần ghi nhận gần nhất đến cuối tháng hạn chót
+  const monthsLeft = monthsBetween(last.date, `${gy}-${String(gm).padStart(2, '0')}-30`)
+  const first = snaps[0], span = monthsBetween(first.date, last.date)
+  const rate = span >= 0.5 ? (now - computeTotals(first).total) / span : 0
+  const st = $('#goal-status')
+
+  if (!left) {
+    $('#goal-need').textContent = '—'
+    $('#goal-eta').textContent = 'Đã đạt 🎉'
+    st.className = 'goal-status good'
+    st.textContent = '✓ Đã đạt mục tiêu — đặt mục tiêu mới nhé!'
+    return
+  }
+  $('#goal-need').textContent = monthsLeft > 0 ? compact(left / Math.max(1, monthsLeft)) : 'Quá hạn'
+  if (rate > 0) {
+    const need = left / rate
+    $('#goal-eta').textContent = addMonths(last.date, need)
+    const onTrack = need <= monthsLeft
+    st.className = 'goal-status ' + (onTrack ? 'good' : 'behind')
+    st.textContent = onTrack
+      ? `✓ Đúng tiến độ — tốc độ TB ${compact(rate)}/tháng`
+      : `⚠ Chậm hơn kế hoạch — tốc độ TB ${compact(rate)}/tháng, cần ${compact(left / Math.max(1, monthsLeft))}/tháng`
+  } else {
+    $('#goal-eta').textContent = '—'
+    st.className = 'goal-status behind'
+    st.textContent = snaps.length > 1 ? '⚠ Tài sản chưa tăng, chưa ước tính được' : 'Cần ít nhất 2 lần ghi nhận để ước tính'
+  }
+}
+
+function toggleGoalForm(show) {
+  const goal = state.settings.goal
+  $('#goal-form').classList.toggle('hidden', !show)
+  if (show) {
+    $('#g-amount').value = fmtMoneyInput(goal?.amount)
+    const d = new Date()
+    $('#g-deadline').value = goal?.deadline || `${d.getFullYear() + 1}-12`
+    $('#btn-goal-del').classList.toggle('hidden', !goal)
+    $('#g-amount').focus()
+  }
+  renderGoal()
+}
+$('#btn-goal-edit').onclick = () => toggleGoalForm(true)
+$('#btn-goal-cancel').onclick = () => toggleGoalForm(false)
+$('#g-amount').oninput = (e) => { e.target.value = fmtMoneyInput(parseMoney(e.target.value)) }
+
+async function setGoal(goal) {
+  const settings = { ...state.settings, goal }
+  if (!goal) delete settings.goal
+  try {
+    await saveSettings(uid(), settings)
+    state.settings = settings
+    toggleGoalForm(false)
+    toast(goal ? 'Đã lưu mục tiêu ✓' : 'Đã xoá mục tiêu')
+  } catch (e) {
+    toast('Lỗi khi lưu: ' + (e.code || e.message))
+  }
+}
+$('#goal-form').onsubmit = (e) => {
+  e.preventDefault()
+  const amount = parseMoney($('#g-amount').value)
+  const deadline = $('#g-deadline').value
+  if (!amount || !/^\d{4}-\d{2}$/.test(deadline)) return toast('Nhập số tiền và hạn (tháng/năm)')
+  setGoal({ amount, deadline })
+}
+$('#btn-goal-del').onclick = () => confirm('Xoá mục tiêu?') && setGoal(null)
+
+// ---------- Nhắc ghi nhận đầu tháng ----------
+function renderReminder() {
+  const t = today(), ym = t.slice(0, 7)
+  const last = state.snaps.at(-1)
+  const show = !!last && !state.snaps.some((s) => s.date.startsWith(ym))
+  $('#remind-banner').classList.toggle('hidden', !show)
+  document.title = (show ? '● ' : '') + 'Saving Record'
+  if (!show) return
+  const days = Math.round((new Date(t) - new Date(last.date)) / 86400000)
+  $('#remind-text').innerHTML = `<b>Chưa ghi nhận tháng ${+ym.slice(5)}/${ym.slice(0, 4)}.</b>
+    Lần gần nhất: ${fmtDate(last.date)} (${days} ngày trước) — cập nhật số dư và giá để giữ chuỗi theo dõi.`
+}
+
+// ---------- Entry form ----------
+function addRow(kind, data = {}) {
+  const node = $('#tpl-' + kind).content.firstElementChild.cloneNode(true)
+  const name = $('.name', node)
+  name.value = data.name || data.symbol || ''
+  if (kind === 'cash') $('.amount', node).value = fmtMoneyInput(data.amount)
+  if (kind !== 'cash') {
+    const qty = kind === 'gold' ? data.chi : data.qty
+    const cost = data.cost || data.price || 0
+    $('.qty', node).value = qty ?? ''
+    $('.price', node).value = fmtMoneyInput(data.price)
+    $('.cost', node).value = fmtMoneyInput(cost)
+    // Mốc để tính lại giá vốn TB khi số lượng thay đổi
+    node.dataset.baseQty = qty || 0
+    node.dataset.baseCost = cost
+  }
+  $('.del', node).onclick = () => { node.remove(); updateSums() }
+  $('#rows-' + kind).appendChild(node)
+  return node
+}
+
+// Auto-format money inputs as the user types: 12500000 -> 12.500.000
+$('#entry-form').addEventListener('input', (e) => {
+  const el = e.target
+  if (el.classList.contains('money')) {
+    const fromEnd = el.value.length - el.selectionStart
+    el.value = fmtMoneyInput(parseMoney(el.value))
+    const pos = Math.max(0, el.value.length - fromEnd)
+    el.setSelectionRange(pos, pos)
+  }
+  if (el.id === 'f-date') checkDate()
+  const row = el.closest('.row-gold, .row-stocks')
+  if (row) {
+    if (el.classList.contains('cost')) row.dataset.manualCost = el.value ? '1' : ''
+    else if (el.classList.contains('qty') || el.classList.contains('price')) autoCost(row)
+  }
+  updateSums()
+})
+
+// Giá vốn TB mới = (SL cũ × vốn cũ + SL mua thêm × giá hiện tại) / SL mới. Bán bớt → giữ nguyên giá vốn.
+function autoCost(row) {
+  if (row.dataset.manualCost) return
+  const q = Number($('.qty', row).value) || 0
+  const price = parseMoney($('.price', row).value)
+  const bq = Number(row.dataset.baseQty) || 0
+  const bc = Number(row.dataset.baseCost) || 0
+  let cost = bc
+  if (!bq) cost = price
+  else if (q > bq) cost = Math.round((bq * bc + (q - bq) * price) / q)
+  $('.cost', row).value = fmtMoneyInput(cost)
+}
+
+$$('[data-add]').forEach((b) => (b.onclick = () => $('input', addRow(b.dataset.add)).focus()))
+
+function priceCost(r) {
+  const price = parseMoney($('.price', r).value)
+  return { price, cost: parseMoney($('.cost', r).value) || price }
+}
+
+function readForm() {
+  const rows = (kind) => $$('#rows-' + kind + ' .row')
+  const s = {
+    date: $('#f-date').value,
+    note: $('#f-note').value.trim(),
+    cash: rows('cash').map((r) => ({ name: $('.name', r).value.trim(), amount: parseMoney($('.amount', r).value) }))
+      .filter((r) => r.name || r.amount),
+    gold: rows('gold').map((r) => ({ name: $('.name', r).value.trim(), chi: Number($('.chi', r).value) || 0, ...priceCost(r) }))
+      .filter((r) => r.name || r.chi),
+    stocks: rows('stocks').map((r) => ({ symbol: $('.name', r).value.trim().toUpperCase(), qty: Number($('.qty', r).value) || 0, ...priceCost(r) }))
+      .filter((r) => r.symbol || r.qty),
+  }
+  s.totals = computeTotals(s)
+  return s
+}
+
+function updateSums() {
+  for (const kind of ['gold', 'stocks']) {
+    $$('#rows-' + kind + ' .row').forEach((r) => {
+      const q = Number($('.qty', r).value) || 0
+      const { price, cost } = priceCost(r)
+      const g = q * (price - cost)
+      $('.row-val', r).innerHTML = q && price
+        ? `= ${compact(q * price)}${g ? `<span class="gain ${g > 0 ? 'up' : 'down'}">${g > 0 ? 'lãi' : 'lỗ'} ${compact(Math.abs(g))}</span>` : ''}`
+        : ''
+    })
+  }
+  const t = readForm().totals
+  for (const c of CATS) $('#sum-' + c.key).textContent = t[c.key] ? vnd(t[c.key]) : ''
+  $('#sum-total').textContent = vnd(t.total)
+}
+
+function checkDate() {
+  const d = $('#f-date').value
+  const exists = state.snaps.some((s) => s.date === d)
+  $('#date-warn').classList.toggle('hidden', !exists || d === state.editing)
+}
+
+function fillForm(snap, date) {
+  for (const k of ['cash', 'gold', 'stocks']) $('#rows-' + k).innerHTML = ''
+  $('#f-date').value = date
+  $('#f-note').value = state.editing ? snap?.note || '' : ''
+  if (snap) {
+    ;(snap.cash || []).forEach((r) => addRow('cash', r))
+    ;(snap.gold || []).forEach((r) => addRow('gold', r))
+    ;(snap.stocks || []).forEach((r) => addRow('stocks', r))
+  }
+  if (!$('#rows-cash').children.length) { addRow('cash', { name: 'Ngân hàng' }) }
+  if (!$('#rows-gold').children.length) addRow('gold', { name: 'SJC' })
+  if (!$('#rows-stocks').children.length) addRow('stocks')
+  $('#entry-title').textContent = state.editing ? `Sửa ghi nhận ${fmtDate(state.editing)}` : 'Ghi nhận mới'
+  checkDate()
+  updateSums()
+}
+
+function resetForm() {
+  state.editing = null
+  fillForm(state.snaps.at(-1), today())
+}
+$('#btn-reset').onclick = resetForm
+
+$('#entry-form').onsubmit = async (e) => {
+  e.preventDefault()
+  const s = readForm()
+  if (!s.date) return toast('Chọn ngày ghi nhận')
+  if (!s.totals.total) return toast('Chưa nhập số liệu nào')
+  const btn = $('#btn-save')
+  btn.disabled = true
+  try {
+    await saveSnapshot(uid(), s)
+    // Changing the date while editing moves the record
+    if (state.editing && state.editing !== s.date) await deleteSnapshot(uid(), state.editing)
+    toast('Đã lưu ✓')
+    await reload()
+    resetForm()
+    goto('overview')
+  } catch (err) {
+    console.error(err)
+    toast('Lỗi khi lưu: ' + (err.code || err.message))
+  } finally {
+    btn.disabled = false
+  }
+}
+
+// ---------- History ----------
+function renderHistory() {
+  const rows = [...state.snaps].reverse()
+  if (!rows.length) {
+    $('#history-body').innerHTML = '<tr><td colspan="9" class="muted" style="text-align:center;padding:32px">Chưa có ghi nhận nào</td></tr>'
+    return
+  }
+  $('#history-body').innerHTML = rows.map((s, i) => {
+    const t = computeTotals(s)
+    const prev = rows[i + 1] && computeTotals(rows[i + 1])
+    const dash = '<span class="muted">—</span>'
+    let change = dash, saved = dash, market = dash
+    if (prev) {
+      const diff = t.total - prev.total
+      const f = flowBetween(prev, t)
+      change = `<span class="${diff >= 0 ? 'up' : 'down'}">${diff >= 0 ? '▲' : '▼'} ${compact(Math.abs(diff))}</span>`
+      saved = `<span class="sub">${signed(f.saved)}</span>`
+      market = `<span class="sub">${signed(f.market)}</span>`
+    }
+    return `<tr>
+      <td>${fmtDate(s.date)}${s.note ? `<span class="note" title="${escapeHtml(s.note)}">${escapeHtml(s.note)}</span>` : ''}</td>
+      <td class="num">${vnd(t.cash)}</td>
+      <td class="num">${vnd(t.gold)}</td>
+      <td class="num">${vnd(t.stocks)}</td>
+      <td class="num total">${vnd(t.total)}</td>
+      <td class="num">${change}</td>
+      <td class="num">${saved}</td>
+      <td class="num">${market}</td>
+      <td><div class="row-actions">
+        <button class="icon-btn" data-edit="${s.date}" title="Sửa">✎</button>
+        <button class="icon-btn" data-del="${s.date}" title="Xoá">🗑</button>
+      </div></td>
+    </tr>`
+  }).join('')
+  $$('[data-edit]').forEach((b) => (b.onclick = () => {
+    state.editing = b.dataset.edit
+    fillForm(state.snaps.find((s) => s.date === b.dataset.edit), b.dataset.edit)
+    goto('entry')
+  }))
+  $$('[data-del]').forEach((b) => (b.onclick = async () => {
+    if (!confirm(`Xoá ghi nhận ngày ${fmtDate(b.dataset.del)}?`)) return
+    await deleteSnapshot(uid(), b.dataset.del)
+    toast('Đã xoá')
+    await reload()
+  }))
+}
+
+function escapeHtml(s) {
+  return s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c])
+}
+
+$('#btn-export').onclick = () => {
+  const data = state.snaps.map(({ updatedAt, id, ...s }) => s)
+  const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' })
+  const a = document.createElement('a')
+  a.href = URL.createObjectURL(blob)
+  a.download = `saving-record-${today()}.json`
+  a.click()
+  URL.revokeObjectURL(a.href)
+}
+
+async function importSnapshots(data, ask = true) {
+  if (!Array.isArray(data) || !data.every((s) => /^\d{4}-\d{2}-\d{2}$/.test(s?.date))) throw new Error('Sai định dạng')
+  if (ask && state.snaps.length && !confirm(`Nhập ${data.length} ghi nhận? Ngày trùng sẽ bị ghi đè.`)) return
+  for (const s of data) await saveSnapshot(uid(), { ...s, totals: computeTotals(s) })
+  toast(`Đã nhập ${data.length} ghi nhận`)
+  await reload()
+  resetForm()
+}
+
+$$('.f-import').forEach((input) => (input.onchange = async (e) => {
+  const file = e.target.files[0]
+  e.target.value = ''
+  if (!file) return
+  try {
+    await importSnapshots(JSON.parse(await file.text()))
+  } catch (err) {
+    toast('Nhập thất bại: ' + err.message)
+  }
+}))
+
+$('#btn-sample').onclick = () => importSnapshots(sampleSnapshots(), false)
+
+// ---------- Khởi động ----------
+if (isGuest()) {
+  showApp().then(hideLoading)
+} else {
+  startAuth()
+  // Mạng chậm: không bắt chờ mãi ở màn hình loading
+  setTimeout(() => { if (!state.user && !isGuest()) { showLogin(); hideLoading() } }, 5000)
+}

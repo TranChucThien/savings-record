@@ -1,0 +1,140 @@
+# Saving Record
+
+Web app ghi lại tài sản theo thời gian: **ngân hàng**, **vàng** (số chỉ × giá/chỉ) và **cổ phiếu** (số lượng × giá hiện tại). Có biểu đồ tổng tài sản và cơ cấu theo loại để xem quá trình tích luỹ.
+
+- HTML/CSS/JS thuần, **không cần build**, không cần Node
+- 2 chế độ lưu:
+  - **Trên máy** (không cần đăng nhập): lưu `localStorage` của trình duyệt
+  - **Cloud**: đăng nhập Google → Firestore, dùng chung project `ielts-study-app-tct`
+- Chart.js từ CDN
+- Deploy thẳng lên GitHub Pages
+
+## Tính năng
+
+- **Ghi nhận đầu tháng**: form điền sẵn lần trước, chỉ cần cập nhật số dư và giá. Sang tháng mới mà chưa ghi → banner nhắc (và dấu ● trên tab trình duyệt).
+- **Tách tiết kiệm và biến động giá**: vàng/cổ phiếu có *giá vốn TB* (tự tính lại khi tăng số lượng, giả định mua thêm ở giá hiện tại). Mỗi tháng:
+  - *Tiết kiệm thêm* = thay đổi của **vốn tự bỏ vào** (ngân hàng + số lượng × giá vốn)
+  - *Do giá* = thay đổi của **lãi/lỗ chưa chốt** (giá trị − vốn)
+  - Lưu ý: bán vàng/cổ phiếu có lãi rồi chuyển về ngân hàng thì phần lãi đó được tính là "tiết kiệm thêm" ở tháng bán.
+- **Mục tiêu**: số tiền + hạn (tháng) → tiến độ, còn thiếu, cần mỗi tháng, dự kiến đạt theo tốc độ tăng TB.
+
+## Cấu trúc
+
+```
+index.html              # Giao diện (3 tab: Tổng quan / Ghi nhận / Lịch sử)
+css/style.css           # Style, tự đổi sáng/tối
+js/firebase-config.js   # Thông tin kết nối Firebase
+js/db.js                # Auth + đọc/ghi Firestore
+js/app.js               # Logic, form, chart
+firestore.rules         # Rules (giống app IELTS, không cần sửa)
+```
+
+## Chế độ trên máy → Cloud
+
+- Màn hình đầu chọn **Dùng không cần đăng nhập** → màn hình trống cho **Nhập file JSON** (file xuất từ Lịch sử → Xuất JSON) hoặc **Xem dữ liệu mẫu** để xem biểu đồ; vẫn tự ghi nhận được. Dữ liệu lưu ở `localStorage` key `sr-snapshots` (chỉ trình duyệt đó, xoá dữ liệu trình duyệt là mất). Chế độ này không tải Firebase.
+- Khi muốn lưu cloud, bấm **Đăng nhập** → nếu trên máy có dữ liệu, app hỏi có đẩy lên tài khoản không (ngày trùng ghi đè bản trên cloud). Đẩy xong thì xoá bản trên máy.
+- Từ chối đẩy thì dữ liệu vẫn nằm trên máy, bấm Đăng xuất → Dùng không cần đăng nhập là thấy lại.
+
+## Cách lưu dữ liệu (cloud)
+
+Mỗi lần ghi nhận là **1 document**, id là ngày, nằm dưới user đang đăng nhập:
+
+```
+users/{uid}/savingSnapshots/{YYYY-MM-DD}
+{
+  date:   "2026-09-29",
+  note:   "nhận lương",
+  cash:   [{ name: "VCB", amount: 50000000 }],             // ngân hàng
+  gold:   [{ name: "SJC", chi: 5, price: 12400000, cost: 9800000 }],  // giá / vốn TB cho 1 chỉ
+  stocks: [{ symbol: "FPT", qty: 100, price: 145000, cost: 117500 }],
+  totals: { cash, gold, stocks, total, capital, gain, ... },  // tính sẵn cho tiện đọc
+  updatedAt: <serverTimestamp>
+}
+```
+
+Mục tiêu lưu ở `users/{uid}/savingSettings/main` → `{ goal: { amount, deadline: "2027-12" } }` (chế độ trên máy: localStorage `sr-settings`).
+
+Collection `savingSnapshots` nằm cạnh các collection của app IELTS (`vocabulary`, `notes`…) nên không đụng nhau. Rule `users/{userId}/{document=**}` có sẵn đã cho phép, **không cần deploy lại rules**.
+
+Form ghi nhận tự điền sẵn dữ liệu lần gần nhất → mỗi lần chỉ cần sửa số dư và giá.
+
+## Lấy lại thông tin kết nối Firebase
+
+Config đã được điền sẵn trong `js/firebase-config.js`. Nếu cần lấy lại:
+
+1. Vào https://console.firebase.google.com → chọn project **ielts-study-app-tct**
+2. ⚙️ **Project settings** → tab **General** → mục **Your apps**
+3. Chọn web app có sẵn (hoặc **Add app → Web** để tạo app riêng tên `saving-record`)
+4. Mục **SDK setup and configuration** → chọn **Config** → copy object `firebaseConfig`
+
+> Secrets trên GitHub (`VITE_FIREBASE_*` của repo IELTS) **không xem lại được** giá trị — phải lấy từ console như trên.
+>
+> Config web của Firebase là **public** (nằm trong JS của mọi web app), nên commit vào repo là bình thường. Dữ liệu được bảo vệ bởi Firestore Rules + Authorized domains.
+
+## Chạy local
+
+```bash
+python3 -m http.server 5500
+# mở http://localhost:5500
+```
+
+`localhost` có sẵn trong Authorized domains nên đăng nhập Google chạy được.
+
+## Setup trên GitHub + deploy GitHub Pages
+
+App là web tĩnh (đường dẫn tương đối, có sẵn `.nojekyll`) nên GitHub Pages phục vụ thẳng từ branch `main`, **không cần GitHub Actions, không cần secrets**.
+
+### 1. Tạo repo trên GitHub
+
+1. Vào https://github.com/new
+2. **Repository name**: `saving-record`
+3. **Visibility**:
+   - *Public*: dùng GitHub Pages miễn phí. Code (kể cả Firebase config) công khai — vẫn an toàn vì dữ liệu được Firestore Rules bảo vệ, chỉ chủ tài khoản đọc/ghi được.
+   - *Private*: cần GitHub Pro/Team mới bật được Pages.
+4. **Không** tick *Add a README / .gitignore / license* (repo local đã có sẵn) → **Create repository**
+
+### 2. Push code
+
+```bash
+cd saving-record
+git remote add origin https://github.com/TranChucThien/saving-record.git
+git push -u origin main
+```
+
+> Nếu bị hỏi mật khẩu: GitHub không nhận mật khẩu tài khoản — dùng Personal Access Token (Settings → Developer settings → Tokens) hoặc `gh auth login`, hoặc đổi remote sang SSH `git@github.com:TranChucThien/saving-record.git`.
+
+### 3. Bật GitHub Pages
+
+1. Repo → **Settings** → **Pages** (menu trái)
+2. **Build and deployment → Source**: `Deploy from a branch`
+3. **Branch**: `main`, folder `/ (root)` → **Save**
+4. Đợi 1–2 phút (xem tiến trình ở tab **Actions** → job *pages build and deployment*)
+5. Mở: **https://tranchucthien.github.io/saving-record/**
+
+### 4. Kiểm tra Firebase (một lần)
+
+Firebase console → project **ielts-study-app-tct**:
+
+- **Authentication → Settings → Authorized domains**: phải có `tranchucthien.github.io` (app IELTS đã thêm thì có sẵn). Thiếu → **Add domain**.
+- **Authentication → Sign-in method**: *Google* đang **Enabled**.
+- **Firestore → Rules**: có rule `match /users/{userId}/{document=**}` như file [`firestore.rules`](firestore.rules). Không cần sửa.
+
+### 5. Cập nhật sau này
+
+Sửa code → commit → push, GitHub Pages tự deploy lại sau ~1 phút:
+
+```bash
+git add -A && git commit -m "..." && git push
+```
+
+Không thấy thay đổi → tải lại cứng (`Ctrl+Shift+R`) vì trình duyệt cache JS/CSS.
+
+### Lỗi thường gặp
+
+| Lỗi | Nguyên nhân / cách sửa |
+|---|---|
+| Trang 404 | Pages chưa deploy xong, hoặc chọn sai branch/folder ở bước 3 |
+| `auth/unauthorized-domain` | Thêm `tranchucthien.github.io` vào Authorized domains |
+| `auth/popup-blocked` | Cho phép popup cho trang, rồi bấm đăng nhập lại |
+| `permission-denied` khi lưu | Firestore Rules bị đổi — publish lại nội dung `firestore.rules` |
+| Kẹt vòng loading | Mạng chặn Firebase/CDN — sau 5 giây app chuyển về màn hình đăng nhập, vẫn dùng được chế độ trên máy |
