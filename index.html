@@ -2,15 +2,17 @@
 <html lang="vi">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="theme-color" content="#0f1115" />
   <title>Saving Record</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='22' fill='%231baf7a'/><path d='M22 70 L42 48 L56 60 L78 32' stroke='white' stroke-width='9' fill='none' stroke-linecap='round' stroke-linejoin='round'/></svg>" />
-  <link rel="stylesheet" href="css/style.css?v=3" />
+  <link rel="stylesheet" href="css/style.css?v=6" />
+  <link rel="stylesheet" href="css/dashboard.css?v=6" />
   <script>
+    try { if (localStorage.getItem("sr-private") === "1") document.documentElement.classList.add("private") } catch {}
     try { const t = localStorage.getItem('sr-theme'); if (t) document.documentElement.dataset.theme = t } catch (e) {}
   </script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
@@ -42,14 +44,11 @@
         <span>Saving Record</span>
         <span id="mode-badge" class="badge"></span>
       </div>
-      <nav class="tabs" role="tablist">
-        <button class="tab active" data-tab="overview">Tổng quan</button>
-        <button class="tab" data-tab="entry">Ghi nhận</button>
-        <button class="tab" data-tab="flow">Dòng tiền</button>
-        <button class="tab" data-tab="analysis">Phân tích</button>
-        <button class="tab" data-tab="history">Lịch sử</button>
-      </nav>
+      <h2 id="page-title">Tổng quan</h2>
       <div class="user">
+        <button id="privacy" class="icon-btn" aria-label="Ẩn số tiền" aria-pressed="false">
+          <svg viewBox="0 0 24 24"><path d="M2 12Q12 -3 22 12Q12 27 2 12Z"/><circle cx="12" cy="12" r="3"/><path class="slash" d="M3 3L21 21"/></svg>
+        </button>
         <button id="btn-theme" class="icon-btn" title="Đổi giao diện sáng/tối">
           <svg viewBox="0 0 24 24"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>
         </button>
@@ -59,6 +58,13 @@
       </div>
     </header>
 
+    <nav class="tabs" aria-label="Điều hướng chính">
+      <button class="tab active" aria-current="page" data-tab="overview"><svg viewBox="0 0 24 24"><path d="M3 10 12 3l9 7v10H15v-7H9v7H3Z"/></svg>Tổng quan</button>
+      <button class="tab" data-tab="flow"><svg viewBox="0 0 24 24"><path d="M3 7h18l-4-4M21 17H3l4 4"/></svg>Dòng tiền</button>
+      <button class="tab" data-tab="entry"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>Ghi nhận</button>
+      <button class="tab" data-tab="analysis"><svg viewBox="0 0 24 24"><path d="M4 20v-6m8 6V4m8 16V9"/></svg>Phân tích</button>
+      <button class="tab" data-tab="history"><svg viewBox="0 0 24 24"><path d="M3 4v6h6M3 10a9 9 0 1 1 2 8M12 7v6l4 2"/></svg>Lịch sử</button>
+    </nav>
     <main>
       <div id="guest-banner" class="banner hidden">
         <svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg>
@@ -98,6 +104,7 @@
               <div id="hero-delta" class="delta"></div>
               <div id="hero-flow" class="flow"></div>
             </div>
+            <svg id="sparkline" viewBox="0 0 360 105" preserveAspectRatio="none" aria-hidden="true"></svg>
             <div class="hero-side">
               <div class="mini">
                 <div class="label">Từ lần đầu</div>
@@ -114,6 +121,21 @@
             </div>
           </div>
 
+          <div class="card-head overview-heading"><h3 id="overview-month">Dòng tiền</h3><button class="text-action" data-goto="flow">Chi tiết →</button></div>
+          <div id="overview-metrics"></div>
+          <div class="portfolio">
+            <section class="card allocation">
+              <h3>Phân bổ tài sản</h3>
+              <div class="allocation-body">
+                <div class="ring"><svg id="donut" viewBox="0 0 120 120" aria-hidden="true"></svg>
+                  <div><span class="label">Tổng tài sản</span><strong id="donut-total"></strong></div>
+                </div>
+                <div id="alloc-legend"></div>
+              </div>
+              <div id="asset-detail" aria-live="polite"></div>
+            </section>
+            <section class="card bullion" id="gold-card"></section>
+          </div>
           <div class="card goal" id="goal-card">
             <div class="card-head">
               <h3>Mục tiêu</h3>
@@ -144,32 +166,6 @@
             </form>
           </div>
 
-          <div class="tiles">
-            <div class="tile card" data-cat="cash">
-              <div class="tile-head"><span class="swatch s1"></span>Ngân hàng</div>
-              <div class="tile-val" id="tile-cash">—</div>
-              <div class="tile-sub" id="tile-cash-sub"></div>
-            </div>
-            <div class="tile card" data-cat="gold">
-              <div class="tile-head"><span class="swatch s2"></span>Vàng</div>
-              <div class="tile-val" id="tile-gold">—</div>
-              <div class="tile-sub" id="tile-gold-sub"></div>
-            </div>
-            <div class="tile card" data-cat="stocks">
-              <div class="tile-head"><span class="swatch s3"></span>Cổ phiếu</div>
-              <div class="tile-val" id="tile-stocks">—</div>
-              <div class="tile-sub" id="tile-stocks-sub"></div>
-            </div>
-          </div>
-
-          <div class="card">
-            <div class="card-head">
-              <h3>Phân bổ hiện tại</h3>
-            </div>
-            <div id="alloc-bar" class="alloc-bar"></div>
-            <div id="alloc-legend" class="legend"></div>
-          </div>
-
           <div class="filters">
             <span class="muted">Khoảng thời gian</span>
             <div class="seg" id="range">
@@ -188,6 +184,7 @@
                 <span><i class="line-key"></i>Vốn tự bỏ vào</span>
               </div>
             </div>
+            <div id="extremes"></div>
             <div class="chart-box"><canvas id="chart-total"></canvas></div>
             <p class="hint">Khoảng cách giữa 2 đường = lãi/lỗ do giá vàng, cổ phiếu.</p>
           </div>
@@ -225,7 +222,7 @@
             <div id="annual-summary"></div>
           </section>
           <section class="card">
-            <div class="card-head"><h3>Dự báo mốc tài sản</h3>
+            <div class="card-head"><h3>Hành trình tài sản</h3>
               <label class="field">Năm sinh
                 <input id="birth-year" type="number" min="1900" inputmode="numeric" value="2003">
               </label>
@@ -241,6 +238,9 @@
             <div class="card-head"><h3>Mức sống theo tháng</h3>
               <select id="living-month" aria-label="Tháng phân tích chi tiêu"></select>
             </div>
+            <div id="heatmap" aria-label="Chi tiêu 12 tháng"></div>
+            <div id="heat-key" class="hint"></div>
+            <div id="heat-notes"></div>
             <div id="living-summary"></div>
             <div class="chart-box" id="living-box"><canvas id="living-chart" aria-label="Chi thường xuyên theo tháng"></canvas></div>
           </section>
@@ -268,7 +268,7 @@
       <section id="tab-flow" class="page">
         <div class="card">
           <div class="card-head"><h2>Dòng tiền</h2>
-            <select id="flow-range" aria-label="Khoảng thời gian"><option value="6">6 tháng</option><option value="12" selected>12 tháng</option><option value="0">Tất cả</option></select>
+            <select id="flow-range" aria-label="Khoảng thời gian"><option value="3">3 tháng</option><option value="6">6 tháng</option><option value="12" selected>12 tháng</option><option value="0">Tất cả</option></select>
             <button class="btn btn-primary btn-sm" data-goto="entry">Ghi nhận</button>
           </div>
           <div id="flow-summary" class="metrics"></div>
@@ -337,6 +337,7 @@
             <div>
               <div class="label">Tổng cộng</div>
               <div class="form-total" id="sum-total">0 ₫</div>
+              <div id="entry-diff"></div>
             </div>
             <div class="actions">
               <button type="button" id="btn-reset" class="btn btn-ghost">Làm lại</button>
@@ -392,9 +393,9 @@
   <template id="tpl-gold">
     <div class="row row-gold">
       <input class="name" placeholder="Loại (VD: SJC, Nhẫn 9999)" />
-      <input class="qty chi" type="number" step="any" min="0" placeholder="Số chỉ" />
-      <input class="money price" inputmode="numeric" placeholder="Giá / chỉ" />
-      <input class="money cost" inputmode="numeric" placeholder="Giá vốn / chỉ" />
+      <label class="asset-field"><span>Số chỉ</span><input class="qty chi" type="number" step="any" min="0" placeholder="Số chỉ" /></label>
+      <label class="asset-field"><span>Giá hiện tại</span><input class="money price" inputmode="numeric" placeholder="Giá / chỉ" /></label>
+      <label class="asset-field cost-field"><span>Giá vốn TB</span><input class="money cost" inputmode="numeric" placeholder="Giá vốn / chỉ" /></label>
       <label class="purchase field">Tiền mua thêm (₫)<input class="money paid" inputmode="numeric" placeholder="Theo giá hiện tại"></label>
       <span class="row-val"></span>
       <button type="button" class="icon-btn del" title="Xoá">×</button>
@@ -403,14 +404,14 @@
   <template id="tpl-stocks">
     <div class="row row-stocks">
       <input class="name symbol" placeholder="Mã (VD: FPT)" />
-      <input class="qty" type="number" step="any" min="0" placeholder="Số lượng" />
-      <input class="money price" inputmode="numeric" placeholder="Giá hiện tại" />
-      <input class="money cost" inputmode="numeric" placeholder="Giá vốn TB" />
+      <label class="asset-field"><span>Số lượng</span><input class="qty" type="number" step="any" min="0" placeholder="Số lượng" /></label>
+      <label class="asset-field"><span>Giá hiện tại</span><input class="money price" inputmode="numeric" placeholder="Giá hiện tại" /></label>
+      <label class="asset-field cost-field"><span>Giá vốn TB</span><input class="money cost" inputmode="numeric" placeholder="Giá vốn TB" /></label>
       <span class="row-val"></span>
       <button type="button" class="icon-btn del" title="Xoá">×</button>
     </div>
   </template>
 
-  <script type="module" src="js/app.js?v=5"></script>
+  <script type="module" src="js/app.js?v=6"></script>
 </body>
 </html>

@@ -2,10 +2,12 @@ import {
   signIn, signOut, onUser, preloadAuth, isInAppBrowser, listSnapshots, saveSnapshot, deleteSnapshot, localList, localClear,
   getSettings, saveSettings, localSettings,
 } from './db.js'
-import { sampleSnapshots } from './sample.js'
+import { sampleSnapshots } from './sample.js?v=6'
 
 import { interval, monthly } from './flow.js?v=3'
 import { sum, computeTotals, annualReport, goldPosition, milestones, periodOf, monthsBetween, monthlyGrowth } from './analysis.js?v=4'
+
+import { moneyWords, sparkPath, heatLevels, changeLabel } from './dashboard.js?v=6'
 
 const $ = (s, el = document) => el.querySelector(s)
 const $$ = (s, el = document) => [...el.querySelectorAll(s)]
@@ -189,7 +191,13 @@ async function reload() {
 
 // ---------- Tabs ----------
 function goto(tab) {
-  $$('.tab').forEach((b) => b.classList.toggle('active', b.dataset.tab === tab))
+  $('#page-title').textContent = $('.tab[data-tab="' + tab + '"]').textContent.trim()
+  $$('.tab').forEach(b => {
+    const active = b.dataset.tab === tab
+    b.classList.toggle('active', active)
+    if (active) b.setAttribute('aria-current','page')
+    else b.removeAttribute('aria-current')
+  })
   $$('.page').forEach((p) => p.classList.toggle('active', p.id === 'tab-' + tab))
   if (tab === 'flow') renderFlow()
   if (tab === 'analysis') renderAnalysis()
@@ -213,6 +221,58 @@ matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => rend
 document.fonts?.ready.then(() => renderCharts())
 
 // ---------- Overview ----------
+function renderPortfolio(last, totals) {
+  const path = sparkPath(state.snaps.map(s => computeTotals(s).total))
+  $('#sparkline').innerHTML = `<defs><linearGradient id="mint" x2="0" y2="1">
+    <stop stop-color="#89ffcf" stop-opacity=".4"/><stop offset="1" stop-color="#89ffcf" stop-opacity="0"/>
+    </linearGradient></defs><path d="${path} L360 105 H0 Z" fill="url(#mint)"/>
+    <path d="${path}" stroke="#96ffd6" stroke-width="2.5" fill="none" vector-effect="non-scaling-stroke"/>`
+  const recent = monthly(state.snaps).at(-1)
+  $('#overview-month').textContent = recent ? 'Dòng tiền · ' + monthLabel(recent.month) : 'Dòng tiền'
+  $('#overview-metrics').innerHTML = metrics(recent || {income:null,spent:null,saved:null})
+  if (!recent) $('#overview-metrics').insertAdjacentHTML('beforeend','<p class="hint">Nhập thu nhập trong Ghi nhận để xem dòng tiền.</p>')
+  $('#donut-total').textContent = compact(totals.total)
+  let offset = 0
+  $('#donut').innerHTML = CATS.map(c => {
+    if (!totals[c.key] || !totals.total) return ''
+    const share = 100 * totals[c.key] / totals.total
+    const length = share === 100 ? 100 : Math.max(share * .85, share - .65)
+    const segment = `<circle cx="60" cy="60" r="51" pathLength="100" fill="none" stroke="var(${c.color})" stroke-width="14"
+      stroke-dasharray="${length} ${100-length}" stroke-dashoffset="${-offset}" data-asset="${c.key}"/>`
+    offset += share
+    return segment
+  }).join('')
+  $('#alloc-legend').innerHTML = CATS.map(c => `<button data-asset="${c.key}" aria-expanded="false">
+    <i class="swatch" style="background:var(${c.color})"></i><span>${c.label}<strong>${vnd(totals[c.key])}</strong></span>
+    <b>${precisePct(totals.total ? 100 * totals[c.key] / totals.total : 0)}</b></button>`).join('')
+  const detail = $('#asset-detail')
+  detail.replaceChildren()
+  $$('.allocation [data-asset]').forEach(el => el.onclick = () => {
+    const key = el.dataset.asset
+    const expanded = !el.classList.contains('selected')
+    $$('.allocation [data-asset]').forEach(node => {
+      const active = expanded && node.dataset.asset === key
+      node.classList.toggle('selected', active)
+      if (node.tagName === 'BUTTON') node.setAttribute('aria-expanded', String(active))
+    })
+    detail.innerHTML = expanded ? (last[key] || []).map(r => {
+      const name = escapeHtml(r.name || r.symbol || 'Chưa đặt tên')
+      const quantity = key === 'gold' ? r.chi + ' chỉ' : key === 'stocks' ? r.qty + ' CP' : ''
+      const amount = key === 'cash' ? r.amount : (r.chi ?? r.qty) * r.price
+      return `<div><span>${name} ${escapeHtml(quantity)}</span><b>${vnd(amount)}</b></div>`
+    }).join('') || '<p class="hint">Chưa có tài sản trong nhóm này.</p>' : ''
+  })
+  const gold = goldPosition(last)
+  const name = last.gold?.length === 1 ? escapeHtml(last.gold[0].name || '') : ''
+  $('#gold-card').innerHTML = `<div class="card-head"><h3><svg viewBox="0 0 32 24"><path d="M12 3h8l3 7H9ZM6 13h8l2 8H3ZM19 13h8l3 8H17Z"/></svg> Vàng ${name}</h3>
+    <span>${gold.chi.toLocaleString('vi-VN')} chỉ</span></div>
+    <strong class="gold-value">${vnd(gold.value)}</strong>
+    ${gold.chi ? `<div class="gold-return">${changeMoney(gold.gain)} · ${precisePct(gold.performance)}</div>
+    ${moneyStats([['Giá vốn TB / chỉ',vnd(gold.average)],['Giá ghi nhận / chỉ',vnd(gold.price)]])}
+    <div class="gold-footer">${gold.gain < 0 && gold.recovery != null ? 'Cần tăng ' + precisePct(gold.recovery) + ' để hòa vốn' : 'Tổng vốn ' + vnd(gold.cost)}</div>`
+    : '<p class="hint">Chưa ghi nhận số dư vàng.</p>'}`
+}
+
 function renderOverview() {
   const snaps = state.snaps
   const has = snaps.length > 0
@@ -252,32 +312,7 @@ function renderOverview() {
   $('#avg-save').innerHTML = months >= 0.5 ? upDown((lt.capital - ft.capital) / months) : '—'
   $('#total-gain').innerHTML = lt.gain ? upDown(lt.gain) : '0'
 
-  for (const c of CATS) {
-    $('#tile-' + c.key).textContent = vnd(lt[c.key])
-    const share = lt.total ? (lt[c.key] / lt.total) * 100 : 0
-    let sub = `${share.toFixed(1).replace('.', ',')}% tổng tài sản`
-    if (c.key === 'gold') {
-      const chi = (last.gold || []).reduce((a, r) => a + (r.chi || 0), 0)
-      if (chi) sub = `${String(+chi.toFixed(2)).replace('.', ',')} chỉ · ` + sub
-    }
-    if (c.key === 'stocks') {
-      const n = (last.stocks || []).filter((r) => r.qty).length
-      if (n) sub = `${n} mã · ` + sub
-    }
-    const cost = c.key === 'gold' ? lt.goldCost : c.key === 'stocks' ? lt.stocksCost : 0
-    if (cost && lt[c.key] !== cost) {
-      const g = lt[c.key] - cost
-      sub += ` · <span class="${g >= 0 ? 'up' : 'down'}">${g >= 0 ? 'lãi' : 'lỗ'} ${compact(Math.abs(g))} (${pct((g / cost) * 100)})</span>`
-    }
-    $('#tile-' + c.key + '-sub').innerHTML = sub
-  }
-
-  $('#alloc-bar').innerHTML = CATS.filter((c) => lt[c.key] > 0)
-    .map((c) => `<div style="width:${(lt[c.key] / lt.total) * 100}%;background:var(${c.color})" title="${c.label}: ${vnd(lt[c.key])}"></div>`)
-    .join('')
-  $('#alloc-legend').innerHTML = CATS.map((c) =>
-    `<span><i class="swatch" style="background:var(${c.color})"></i>${c.label} <b>${lt.total ? ((lt[c.key] / lt.total) * 100).toFixed(1).replace('.', ',') : 0}%</b></span>`
-  ).join('')
+  renderPortfolio(last, lt)
   $('#stack-legend').innerHTML = CATS.map((c) =>
     `<span><i class="swatch" style="background:var(${c.color})"></i>${c.label}</span>`
   ).join('')
@@ -294,10 +329,8 @@ $$('#range button').forEach((b) => (b.onclick = () => {
 
 function rangedSnaps() {
   if (!state.range) return state.snaps
-  const d = new Date()
-  d.setMonth(d.getMonth() - state.range)
-  const from = d.toISOString().slice(0, 10)
-  return state.snaps.filter((s) => s.date >= from)
+  const end = state.snaps.at(-1).date.slice(0,7) + '-01'
+  return state.snaps.filter(s => monthsBetween(s.date.slice(0,7) + '-01', end) < state.range)
 }
 
 // Vertical crosshair line at the hovered x
@@ -366,8 +399,13 @@ function renderCharts() {
   const grad = ctx.createLinearGradient(0, 0, 0, 300)
   grad.addColorStop(0, accent + '33')
   grad.addColorStop(1, accent + '00')
+  const values = totals.map(t => t.total)
+  const high = values.indexOf(Math.max(...values)), low = values.indexOf(Math.min(...values))
+  $('#extremes').innerHTML = [['Cao nhất',high],['Thấp nhất',low]].map(([text,i]) =>
+    `<span>${text} · ${fmtDate(snaps[i].date)} <b>${vnd(values[i])}</b></span>`).join('')
   const opts = baseOptions()
   opts.plugins.tooltip.callbacks = {
+    afterLabel: changeLabel,
     title: (i) => fmtDate(snaps[i[0].dataIndex].date),
     label: (i) => ` ${i.dataset.label}: ${vnd(i.raw)}`,
     footer: (i) => {
@@ -385,8 +423,8 @@ function renderCharts() {
         label: 'Tổng tài sản',
         data: totals.map((t) => t.total),
         borderColor: accent, backgroundColor: grad, fill: true, borderWidth: 2, tension: 0.3,
-        pointRadius: snaps.length > 30 ? 0 : 3, pointHoverRadius: 5,
-        pointBackgroundColor: accent, pointBorderColor: surface, pointBorderWidth: 2,
+        pointRadius: values.map((_,i) => i === high || i === low ? 6 : snaps.length > 30 ? 0 : 3), pointHoverRadius: 5,
+        pointBackgroundColor: values.map((_,i) => i === high ? accent : i === low ? cssVar('--bad') : accent), pointBorderColor: surface, pointBorderWidth: 2,
       }, {
         label: 'Vốn tự bỏ vào',
         data: totals.map((t) => t.capital),
@@ -405,6 +443,7 @@ function renderCharts() {
   sopts.scales.x.stacked = true
   sopts.plugins.tooltip.itemSort = (a, b) => a.datasetIndex - b.datasetIndex
   sopts.plugins.tooltip.callbacks = {
+    afterLabel: changeLabel,
     title: (i) => fmtDate(snaps[i[0].dataIndex].date),
     label: (i) => ` ${i.dataset.label}: ${vnd(i.raw)}`,
     footer: (i) => 'Tổng: ' + vnd(totals[i[0].dataIndex].total),
@@ -437,6 +476,7 @@ function renderCharts() {
   fopts.interaction = { mode: 'index', intersect: false }
   fopts.scales.y.grid.color = (c) => (c.tick.value === 0 ? cssVar('--muted') : cssVar('--grid'))
   fopts.plugins.tooltip.callbacks = {
+    afterLabel: changeLabel,
     title: (i) => {
       const k = i[0].dataIndex
       const prevDate = state.snaps[state.snaps.findIndex((x) => x.date === flows[k].date) - 1].date
@@ -513,6 +553,7 @@ function renderGoal() {
 function toggleGoalForm(show) {
   const goal = state.settings.goal
   $('#goal-form').classList.toggle('hidden', !show)
+  $('#goal-form .amount-words')?.remove()
   if (show) {
     $('#g-amount').value = fmtMoneyInput(goal?.amount)
     const d = new Date()
@@ -595,6 +636,7 @@ $('#entry-form').addEventListener('input', (e) => {
   }
   const row = el.closest('.row-gold, .row-stocks')
   if (row) {
+    $('.amount-words', row)?.remove()
     if (el.classList.contains('cost')) row.dataset.manualCost = el.value ? '1' : ''
     else if (el.matches('.qty,.price,.paid,.name')) {
       if (el.matches('.paid')) row.dataset.manualCost = ''
@@ -685,6 +727,8 @@ function updateSums() {
   previewFlow(record)
   for (const c of CATS) $('#sum-' + c.key).textContent = t[c.key] ? vnd(t[c.key]) : ''
   $('#sum-total').textContent = vnd(t.total)
+  const prior = state.snaps.filter(s => s.date !== state.editing && s.date.slice(0,7) < record.date.slice(0,7)).at(-1)
+  $('#entry-diff').innerHTML = prior ? changeMoney(t.total - computeTotals(prior).total) + ' so với ' + fmtDate(prior.date) : ''
 }
 
 function checkDate() {
@@ -716,6 +760,7 @@ function fillForm(snap, date) {
     autoCost(row, true)
   }
   $('#legacy-note').classList.toggle('hidden', !$('#f-note').value)
+  $$('.group.collapsed .collapse').forEach(toggle => toggle.click())
   $('#entry-title').textContent = state.editing ? `Sửa ghi nhận ${fmtDate(state.editing)}` : 'Ghi nhận mới'
   checkDate()
   updateSums()
@@ -945,6 +990,8 @@ function renderFlow() {
     card.className = 'card'
     card.innerHTML = `<div class="card-head"><h3>${title}</h3></div><div class="chart-box"><canvas></canvas></div>`
     $('#flow-charts').append(card)
+    chartZoom($('.chart-box', card))
+    if (line) datasets.forEach(d => { d.tension = .28 })
     if (saving) {
       const select = document.createElement('select')
       select.setAttribute('aria-label', 'Cách xem tiết kiệm')
@@ -959,9 +1006,10 @@ function renderFlow() {
     options.scales.y.beginAtZero = true
     if (stacked) options.scales.x.stacked = options.scales.y.stacked = true
     options.plugins.legend = { display: datasets.length > 1, labels: { color: cssVar('--text-2'), usePointStyle: true } }
-    options.plugins.tooltip.callbacks = { label: c => c.dataset.label + ' · ' + format(c.parsed.y) }
+    options.plugins.tooltip.callbacks = { afterLabel: changeLabel, label: c => c.dataset.label + ' · ' + format(c.parsed.y) }
     if (!line) options.onClick = (_, hits) => {
       if (!hits.length) return
+      document.querySelector('.chart-dialog')?.close()
       const item = $$('#flow-details details').reverse()[hits[0].index]
       item.open = true
       item.scrollIntoView({ block: 'center', behavior: 'smooth' })
@@ -1003,6 +1051,7 @@ const precisePct = n => n == null ? '—' : n.toLocaleString('vi-VN', { maximumF
 const monthName = month => 'Tháng ' + Number(month.slice(5, 7))
 
 function amountControl(input, update) {
+  input.closest('.field')?.querySelector('.amount-words')?.remove()
   input.oninput = () => {
     const offset = input.value.length - input.selectionStart
     input.value = input.value ? parseMoney(input.value).toLocaleString('vi-VN') : ''
@@ -1023,16 +1072,25 @@ function showMilestones(report) {
   function update() {
     const amount = input.value ? parseMoney(input.value) : average
     const targets = milestones(report.closing.total, amount, state.settings.goal?.amount)
-    $('#milestones').innerHTML = targets.map(({target, remaining, months}) => {
+    const next = targets.find(t => t.remaining)
+    const currentAge = Number(report.end.date.slice(0,4)) - birthYear.valueAsNumber
+    const ageText = birthYear.validity.valid && currentAge >= 0 ? currentAge + ' tuổi' : ''
+    const current = `<div class="target-row current"><div><b>${vnd(report.closing.total)}</b><span>${ageText}</span></div>
+      <small>Ngày ${fmtDate(report.end.date)}</small></div>`
+    const items = targets.map(({target, remaining, months}) => {
       const duration = [months >= 12 && Math.floor(months / 12) + ' năm', months % 12 && months % 12 + ' tháng'].filter(Boolean).join(' ')
       const eta = months === 0 ? 'Đã đạt' : months == null ? 'Cần mức tăng dương'
         : months > 1200 ? 'Hơn 100 năm' : `Sau ${duration} · ${forecastDate(report.end.date, months)}`
-      return `<div class="target-row">
+      const nextTarget = next?.target === target
+      return `<div class="target-row ${!remaining ? 'reached' : nextTarget ? 'next' : ''}">
         <div><b>${compact(target)}</b><span>${eta}</span></div>
-        <progress max="${target}" value="${Math.max(0, report.closing.total)}"></progress>
+        ${nextTarget ? `<progress max="${target}" value="${Math.max(0, report.closing.total)}"></progress>
+        <small>${precisePct(report.closing.total / target * 100)} · </small>` : ''}
         ${remaining ? `<small>Còn thiếu ${vnd(remaining)}</small>` : ''}
       </div>`
-    }).join('')
+    })
+    items.splice(next ? targets.indexOf(next) : items.length, 0, current)
+    $('#milestones').innerHTML = items.join('')
   }
   amountControl(input, update)
   update()
@@ -1045,6 +1103,14 @@ function showLiving(report) {
   selector.replaceChildren(...rows.map(r => new Option(monthName(r.month), r.month)))
   selector.value = rows.find(r => r.month === selected)?.month || rows.at(-1)?.month || ''
   selector.hidden = !rows.length
+  $('#heat-notes').replaceChildren()
+  $('#heatmap').innerHTML = heatLevels(report.rows).map(({row,level},i) =>
+    `<button class="heat-${level}" ${row ? 'data-month="'+(i+1)+'"' : 'disabled'}>T${i+1}<b>${row ? compact(row.spent) : '—'}</b></button>`).join('')
+  $('#heat-key').textContent = 'So với chi trung bình năm · Xanh dưới 85% · Vàng 85–115% · Đỏ trên 115% · Xám chưa đủ dữ liệu.'
+  $$('#heatmap [data-month]').forEach(b => b.onclick = () => {
+    selector.selectedIndex = rows.findIndex(r => Number(r.month.slice(5)) === +b.dataset.month)
+    update()
+  })
   $('#living-box').hidden = !window.Chart || !rows.some(r => r.regular != null)
   if (!rows.length) {
     $('#living-summary').textContent = 'Chưa có tháng đủ dữ liệu. Vào Lịch sử, sửa ghi nhận cuối kỳ và nhập thu nhập cho tháng tương ứng.'
@@ -1052,6 +1118,9 @@ function showLiving(report) {
   }
   function update() {
     const r = rows[selector.selectedIndex]
+    $$('#heatmap [data-month]').forEach(b => b.setAttribute('aria-pressed', String(+b.dataset.month === Number(r.month.slice(5)))))
+    $('#heat-notes').innerHTML = '<b>' + monthName(r.month) + '</b> · ' + (r.notes.map(n =>
+      escapeHtml(n.text || 'Khoản chi') + ' ' + vnd(n.amount)).join(' · ') || 'Chưa có ghi chú')
     $('#living-summary').innerHTML = moneyStats([
       ['Tổng chi', vnd(r.spent)], ['Ngoài kế hoạch', vnd(r.extra)],
       ['Chi thường xuyên', moneyOrBlank(r.regular)], ['Thường xuyên / ngày', moneyOrBlank(r.daily)],
@@ -1065,7 +1134,7 @@ function showLiving(report) {
   options.scales.y.beginAtZero = true
   options.plugins.legend.display = true
   options.plugins.legend.labels = { color: cssVar('--text-2'), usePointStyle: true }
-  options.plugins.tooltip.callbacks = { label: c => c.dataset.label + ' · ' + vnd(c.parsed.y) }
+  options.plugins.tooltip.callbacks = { afterLabel: changeLabel, label: c => c.dataset.label + ' · ' + vnd(c.parsed.y) }
   options.onClick = (_, hits) => {
     if (!hits.length) return
     selector.selectedIndex = hits[0].index
@@ -1113,6 +1182,7 @@ function showGold(snapshot) {
     }).join('')
   $$('#gold-scenarios button').forEach(b => b.onclick = () => {
     input.value = fmtMoneyInput(Number(b.dataset.price))
+    explainAmount(input)
     update()
   })
 }
@@ -1161,6 +1231,88 @@ $('#analysis-year').onchange = () => {
   $('#monthly-plan').value = ''
   $('#gold-price').value = ''
   renderAnalysis()
+}
+
+// ---------- Navigation, privacy and chart controls ----------
+function syncPrivacy() {
+  const hidden = document.documentElement.classList.contains('private')
+  $('#entry-form').inert = hidden
+  $('#goal-form').inert = hidden
+  const label = hidden ? 'Hiện số tiền' : 'Ẩn số tiền'
+  $('#privacy').setAttribute('aria-pressed', String(hidden))
+  $('#privacy').setAttribute('aria-label', label)
+  $('#privacy').title = label
+}
+$('#privacy').onclick = () => {
+  const hidden = document.documentElement.classList.toggle('private')
+  try { localStorage.setItem('sr-private', hidden ? '1' : '0') } catch {}
+  syncPrivacy()
+}
+syncPrivacy()
+
+function chartZoom(box) {
+  const button = document.createElement('button')
+  button.className = 'zoom-chart icon-btn'
+  button.innerHTML = '<svg viewBox="0 0 24 24"><path d="M4 10V4h6m4 0h6v6m0 4v6h-6m-4 0H4v-6"/></svg>'
+  button.setAttribute('aria-label','Phóng to biểu đồ')
+  const holder = document.createElement('div')
+  holder.className = 'chart-frame'
+  box.before(holder)
+  holder.append(box, button)
+  button.onclick = () => {
+    const dialog = document.createElement('dialog')
+    dialog.className = 'chart-dialog'
+    dialog.innerHTML = '<div class="card-head"><h3></h3><button class="btn btn-ghost">Đóng</button></div>'
+    $('h3',dialog).textContent = $('h3',holder.closest('.card')).textContent
+    const chart = window.Chart?.getChart($('canvas',box))
+    const restore = () => {
+      holder.prepend(box)
+      dialog.remove()
+      chart?.resize()
+      button.focus({preventScroll:true})
+    }
+    $('button',dialog).onclick = () => dialog.close()
+    dialog.onclose = restore
+    document.body.append(dialog)
+    dialog.append(box)
+    dialog.showModal()
+    chart?.resize()
+  }
+}
+$$('.chart-box').forEach(chartZoom)
+
+for (const group of $$('#entry-form .group')) {
+  const legend = $('legend',group)
+  const toggle = document.createElement('button')
+  toggle.type = 'button'
+  toggle.className = 'collapse'
+  toggle.setAttribute('aria-expanded','true')
+  toggle.append(...legend.childNodes)
+  legend.append(toggle)
+  toggle.onclick = () => {
+    const collapsed = group.classList.toggle('collapsed')
+    toggle.setAttribute('aria-expanded', String(!collapsed))
+  }
+  group.addEventListener('invalid', () => {
+    if (group.classList.contains('collapsed')) toggle.click()
+  }, true)
+}
+function explainAmount(input) {
+  const row = input.closest('.row') || input.closest('.field')
+  if (!row) return
+  let hint = $('.amount-words', row)
+  if (!hint) {
+    hint = document.createElement('div')
+    hint.className = 'amount-words'
+    hint.setAttribute('aria-live','polite')
+    row.append(hint)
+  }
+  hint.textContent = moneyWords(parseMoney(input.value))
+}
+for (const event of ['input','focusin']) {
+  document.addEventListener(event, e => {
+    if (e.target.matches('input.money')) explainAmount(e.target)
+  })
 }
 
 // ---------- Khởi động ----------

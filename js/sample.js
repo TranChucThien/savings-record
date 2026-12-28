@@ -1,3 +1,5 @@
+import { interval } from './flow.js?v=3'
+
 // Dữ liệu mẫu 12 tháng gần nhất (ngày 1 mỗi tháng) để xem thử khi không đăng nhập
 const round = (v, step) => Math.round(v / step) * step
 const sjcPrice = (m) => round((8.4 + m * 0.35 + Math.sin(m * 1.7) * 0.15) * 1e6, 1e4)
@@ -32,5 +34,13 @@ export function sampleSnapshots() {
       ],
     })
   }
+  // Give the preview a full cash-flow example without changing stored user data.
+  out.slice(1).forEach((s, i) => {
+    const spent = [12, 18, 14, 10, 21, 15, 13, 11, 16, 12, 17][i] * 1e6
+    const month = s.date.slice(0, 7)
+    s.flow = { month, incomes: [{ name: 'Thu nhập mẫu', amount: 0 }], notes: [] }
+    s.flow.incomes[0].amount = spent + interval(out[i], s).saved
+    if (spent > 15e6) s.flow.notes.push({ date:s.date, text:'Sửa xe (mẫu)', amount:3e6, unusual:true })
+  })
   return out
 }

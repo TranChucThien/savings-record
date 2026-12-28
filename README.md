@@ -34,6 +34,14 @@ Web app ghi lại tài sản theo thời gian: **ngân hàng**, **vàng** (số 
 - Vàng dùng giá ghi nhận cuối kỳ. Giá thử áp dụng cho toàn bộ số chỉ và không ghi vào lịch sử. Nếu thiếu giá vốn, ứng dụng dùng giá tại lần ghi như trên Tổng quan.
 - Chạy kiểm thử bằng `node --experimental-default-type=module tests/analysis.mjs`.
 
+## Giao diện
+
+- Bấm biểu tượng mắt để làm mờ số tiền trên các tab. Lựa chọn được lưu trên trình duyệt. Đây là chế độ che màn hình, dữ liệu lưu và file xuất vẫn giữ nguyên.
+- Chọn một phần vòng tròn hoặc tên nhóm để xem từng tài sản. Nút mở rộng trên biểu đồ cho phép xem toàn màn hình. Nhấn Đóng hoặc Esc để trở lại.
+- Bản đồ chi tiêu dùng mức trung bình của các tháng có số liệu không âm trong năm đang chọn. Xanh dưới 85%, vàng từ 85% đến 115%, đỏ trên 115%, xám thiếu dữ liệu. Chọn tháng để đọc ghi chú.
+- Trong Ghi nhận, chạm tiêu đề nhóm để thu gọn. Số tiền lớn có dòng đọc bằng chữ và thanh lưu hiển thị chênh lệch so với mốc gần nhất trước tháng đó.
+- Kiểm thử các hàm hiển thị bằng `node --experimental-default-type=module tests/dashboard.mjs`.
+
 ## Cấu trúc
 
 ```
@@ -42,6 +50,8 @@ css/style.css           # Style, tự đổi sáng/tối
 js/firebase-config.js   # Thông tin kết nối Firebase
 js/db.js                # Auth + đọc/ghi Firestore
 js/app.js               # Logic, form, chart
+js/dashboard.js         # Đọc số tiền, biểu đồ thu nhỏ và phân nhóm chi tiêu
+css/dashboard.css       # Bố cục điện thoại, máy tính và chế độ ẩn số tiền
 js/analysis.js          # Tổng tài sản, báo cáo năm, mốc tài sản và vàng
 js/flow.js              # Dòng tiền theo kỳ và theo tháng
 firestore.rules         # Rules (giống app IELTS, không cần sửa)
