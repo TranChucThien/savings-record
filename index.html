@@ -325,7 +325,7 @@
             <div class="row row-gold row-head"><span>Loại</span><span>Số chỉ</span><span>Giá hiện tại / chỉ</span><span>Giá vốn TB / chỉ</span><span>Giá trị</span><span></span></div>
             <div class="rows" id="rows-gold"></div>
             <button type="button" class="btn btn-ghost btn-sm" data-add="gold">+ Thêm loại vàng</button>
-            <p class="hint">Giá tính theo <b>1 chỉ</b> (1 lượng = 10 chỉ). Nên dùng giá <b>mua vào</b> để phản ánh giá trị bán được.<br><b>Giá vốn TB</b> tự tính lại khi bạn tăng số chỉ (coi như mua thêm ở giá hiện tại). Nhập tổng tiền thực trả để tính đúng giá vốn và chi tiêu.</p>
+            <p class="hint">Giá tính theo <b>1 chỉ</b> (1 lượng = 10 chỉ). Nên dùng giá <b>mua vào</b> để phản ánh giá trị bán được.<br><b>Giá vốn TB</b> tự tính lại khi bạn tăng số chỉ theo tổng tiền thực trả. Giá thị trường chỉ dùng để định giá và tính lãi/lỗ.</p>
           </fieldset>
 
           <fieldset class="group">
@@ -333,7 +333,7 @@
             <div class="row row-stocks row-head"><span>Mã</span><span>Số lượng</span><span>Giá hiện tại</span><span>Giá vốn TB</span><span>Giá trị</span><span></span></div>
             <div class="rows" id="rows-stocks"></div>
             <button type="button" class="btn btn-ghost btn-sm" data-add="stocks">+ Thêm mã</button>
-            <p class="hint">Giá vốn TB tự tính lại khi tăng số lượng. Tách được phần <b>tiết kiệm thêm</b> và phần <b>lãi/lỗ do giá</b>.</p>
+            <p class="hint">Khi mua thêm, nhập tổng tiền thực trả gồm phí. Ứng dụng tính lại giá vốn trung bình.</p>
           </fieldset>
 
           <fieldset class="group">
@@ -412,7 +412,7 @@
       <label class="asset-field"><span>Số chỉ</span><input class="qty chi" type="number" step="any" min="0" placeholder="Số chỉ" /></label>
       <label class="asset-field"><span>Giá hiện tại</span><input class="money price" inputmode="numeric" placeholder="Giá / chỉ" /></label>
       <label class="asset-field cost-field"><span>Giá vốn TB</span><input class="money cost" inputmode="numeric" placeholder="Giá vốn / chỉ" /></label>
-      <label class="purchase field">Tiền mua thêm (₫)<input class="money paid" inputmode="numeric" placeholder="Theo giá hiện tại"></label>
+      <label class="purchase field">Tiền thực trả khi mua thêm (₫)<input class="money paid" inputmode="numeric" placeholder="Nhập tổng tiền mua"></label>
       <span class="row-val"></span>
       <button type="button" class="icon-btn del" title="Xoá">×</button>
     </div>
@@ -423,11 +423,12 @@
       <label class="asset-field"><span>Số lượng</span><input class="qty" type="number" step="any" min="0" placeholder="Số lượng" /></label>
       <label class="asset-field"><span>Giá hiện tại</span><input class="money price" inputmode="numeric" placeholder="Giá hiện tại" /></label>
       <label class="asset-field cost-field"><span>Giá vốn TB</span><input class="money cost" inputmode="numeric" placeholder="Giá vốn TB" /></label>
+      <label class="purchase field">Tiền thực trả khi mua thêm (₫)<input class="money paid" inputmode="numeric" placeholder="Nhập tổng tiền mua"></label>
       <span class="row-val"></span>
       <button type="button" class="icon-btn del" title="Xoá">×</button>
     </div>
   </template>
 
-  <script type="module" src="js/app.js?v=8"></script>
+  <script type="module" src="js/app.js?v=9"></script>
 </body>
 </html>

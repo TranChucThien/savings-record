@@ -54,3 +54,10 @@ assert.deepEqual(history.intervals.map(r=>r.change),[-2*m,32*m])
 assert.equal(balanceHistory(legacy,'2026-09','2026-09').intervals.length,0)
 assert.equal(balanceHistory(legacy,'2025-01','2025-12').snapshots.length,0)
 assert.equal(legacy.some(s=>s.flow),false)
+
+const changedPrice = {...feb,gold:[{...feb.gold[0],price:24*m}]}
+const updated = annualReport([opening,changedPrice,dec],'2024')
+assert.equal(updated.spent,report.spent)
+assert.equal(updated.saved,report.saved)
+assert.equal(updated.goldBought,report.goldBought)
+assert.equal(annualReport([opening,{...feb,gold:[{name:'A',chi:3,price:24*m}]}],'2024').goldBought,null)

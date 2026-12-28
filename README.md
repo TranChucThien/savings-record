@@ -12,7 +12,7 @@ Web app ghi lại tài sản theo thời gian: **ngân hàng**, **vàng** (số 
 ## Tính năng
 
 - **Ghi nhận đầu tháng**: form điền sẵn lần trước, chỉ cần cập nhật số dư và giá. Sang tháng mới mà chưa ghi → banner nhắc (và dấu ● trên tab trình duyệt).
-- **Tách tiết kiệm và biến động giá**: vàng/cổ phiếu có *giá vốn TB* (tự tính lại khi tăng số lượng, giả định mua thêm ở giá hiện tại). Mỗi tháng:
+- **Tách tiết kiệm và biến động giá**: vàng/cổ phiếu có *giá vốn TB* (tự tính lại khi tăng số lượng và nhập tiền thực trả). Mỗi tháng:
   - *Tiết kiệm thêm* = thay đổi của **vốn tự bỏ vào** (ngân hàng + số lượng × giá vốn)
   - *Do giá* = thay đổi của **lãi/lỗ chưa chốt** (giá trị − vốn)
   - Lưu ý: bán vàng/cổ phiếu có lãi rồi chuyển về ngân hàng thì phần lãi đó được tính là "tiết kiệm thêm" ở tháng bán.
@@ -29,7 +29,7 @@ Web app ghi lại tài sản theo thời gian: **ngân hàng**, **vàng** (số 
 
 - Lần đầu ghi số dư làm mốc. Từ lần sau, nhập các khoản thu kể từ mốc gần nhất, cập nhật số dư và số lượng tài sản. Nhập 0 nếu không có thu nhập. Để trống khi chưa biết.
 - Nếu chốt sổ vào đầu tháng sau, chọn lại **Tháng tính dòng tiền**. Mỗi lần ghi chỉ thuộc một tháng. Nhiều lần ghi trong cùng tháng được cộng lại. Để tránh thiếu số liệu, nhập thu nhập cho từng lần ghi. Dữ liệu cũ chưa có dòng tiền chỉ dùng làm mốc số dư.
-- Khi số chỉ tăng, nhập tổng tiền mua thêm cho từng loại vàng. Nếu bỏ trống, ứng dụng ước tính theo giá hiện tại. Cổ phiếu mua thêm cũng dùng giá hiện tại. Giữ tên loại vàng và mã cổ phiếu nhất quán giữa các lần ghi, mỗi loại một dòng. Hệ thống chỉ tính phần tăng số lượng giữa hai lần ghi.
+- Khi mua thêm vàng hoặc cổ phiếu, nhập tổng tiền thực trả. Nếu chỉ có giá vốn bình quân, tiền mua được ước tính từ chênh lệch tổng giá vốn và có thể lệch do làm tròn. Nếu thiếu cả hai thì để trống chi tiêu và tiết kiệm. Thay đổi giá thị trường không tác động đến chi tiêu. Giữ tên loại vàng và mã cổ phiếu nhất quán giữa các lần ghi, mỗi loại một dòng. Hệ thống chỉ tính phần tăng số lượng giữa hai lần ghi. Nếu tiền bán được đưa vào số dư, kết quả chi tiêu có thể thấp hơn thực tế.
 - Tiết kiệm = thay đổi số dư ngân hàng + tiền mua tài sản. Chi tiêu = thu nhập − tiết kiệm. Mỗi ghi chú chi ngoài kế hoạch có ngày, lý do và số tiền. Tổng ngoài kế hoạch được hiển thị theo tháng và không trừ thêm vào số dư. Mở chi tiết tháng để sửa hoặc thêm ghi chú vào lần ghi đã lưu.
 - Kiểm tra phép tính bằng `node --experimental-default-type=module tests/flow.mjs`.
 

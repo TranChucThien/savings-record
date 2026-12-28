@@ -1,4 +1,4 @@
-import { monthly, purchases } from './flow.js?v=3'
+import { monthly, purchaseSummary } from './flow.js?v=9'
 
 export const sum = (arr, f) => (arr || []).reduce((a, r) => a + f(r), 0)
 
@@ -57,13 +57,17 @@ function livingCosts(row) {
 
 // Use the selected accounting month even when a snapshot is entered the next day.
 export function annualReport(snaps, year) {
-  let start, end, goldBought = 0
+  let start, end, goldBought = 0, goldEstimated = false
   snaps.forEach((snapshot, index) => {
     if (periodOf(snapshot).slice(0, 4) !== year) return
     const previous = snaps[index - 1]
     start ??= previous || snapshot
     end = snapshot
-    if (previous) goldBought += purchases(previous, snapshot, 'gold')
+    if (previous && goldBought != null) {
+      const { bought, estimated } = purchaseSummary(previous, snapshot, 'gold')
+      goldBought = bought == null ? null : goldBought + bought
+      goldEstimated ||= estimated
+    }
   })
   if (!end) return null
   const opening = computeTotals(start), closing = computeTotals(end)
@@ -76,7 +80,7 @@ export function annualReport(snaps, year) {
   notes.sort((a,b) => b.amount - a.amount)
   const saved = aggregate(complete, 'saved')
   return {
-    start, end, rows, closing, goldBought, hasBaseline: start !== end,
+    start, end, rows, closing, goldBought, goldEstimated, hasBaseline: start !== end,
     growth: closing.total - opening.total, market: closing.gain - opening.gain,
     income: aggregate(incomes, 'income'), spent: aggregate(complete, 'spent'), saved,
     incomeMonths: incomes.length, completeMonths: complete.length,

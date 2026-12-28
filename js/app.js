@@ -2,10 +2,10 @@ import {
   signIn, signOut, onUser, preloadAuth, isInAppBrowser, listSnapshots, saveSnapshot, deleteSnapshot, localList, localClear,
   getSettings, saveSettings, localSettings,
 } from './db.js'
-import { sampleSnapshots } from './sample.js?v=6'
+import { sampleSnapshots } from './sample.js?v=9'
 
-import { interval, monthly } from './flow.js?v=3'
-import { sum, computeTotals, annualReport, goldPosition, milestones, periodOf, monthsBetween, monthlyGrowth, balanceHistory } from './analysis.js?v=5'
+import { estimatedPurchase, interval, monthly } from './flow.js?v=9'
+import { sum, computeTotals, annualReport, goldPosition, milestones, periodOf, monthsBetween, monthlyGrowth, balanceHistory } from './analysis.js?v=9'
 
 import { moneyWords, sparkPath, heatLevels, changeLabel } from './dashboard.js?v=6'
 
@@ -619,7 +619,17 @@ function addRow(kind, data = {}) {
   }
   $('.del', node).onclick = () => { node.remove(); updateSums() }
   $('#rows-' + kind).appendChild(node)
-  if (kind === 'gold') autoCost(node, true)
+  if (kind !== 'cash') {
+    if (state.editing) {
+      $('.paid', node).value = fmtMoneyInput(data.paid)
+      if (data.cost && !data.paid) node.dataset.manualCost = '1'
+    }
+    autoCost(node, true)
+    if (!$('.paid', node).disabled && !data.cost && !data.paid) {
+      $('.cost', node).value = ''
+      autoCost(node)
+    }
+  }
   return node
 }
 
@@ -640,11 +650,10 @@ $('#entry-form').addEventListener('input', (e) => {
   const row = el.closest('.row-gold, .row-stocks')
   if (row) {
     $('.amount-words', row)?.remove()
-    if (el.classList.contains('cost')) row.dataset.manualCost = el.value ? '1' : ''
-    else if (el.matches('.qty,.price,.paid,.name')) {
-      if (el.matches('.paid')) row.dataset.manualCost = ''
-      autoCost(row)
-    }
+    if (el.matches('.cost')) row.dataset.manualCost = el.value ? '1' : ''
+    if (el.matches('.paid,.qty,.name')) row.dataset.manualCost = ''
+    // A quote edit affects valuation only, never the purchase amount or basis.
+    if (!el.matches('.price') || (!previousRecord() && !state.editing)) autoCost(row)
   }
   updateSums()
 })
@@ -662,22 +671,30 @@ function autoCost(row, initialize = false) {
     : previous?.stocks?.find(r => r.symbol === name.toUpperCase())
   const qty = Number($('.qty', row).value)
   const oldQty = (gold ? base?.chi : base?.qty) || 0
-  const price = parseMoney($('.price', row).value)
+  const cost = $('.cost', row)
   const paid = $('.paid', row)
-  if (paid) {
-    paid.disabled = !previous || qty <= oldQty
-    paid.closest('label').classList.toggle('hidden', paid.disabled)
-    paid.dataset.estimate = Math.round((qty - oldQty) * price)
-    paid.placeholder = fmtMoneyInput(+paid.dataset.estimate) || 'Theo giá hiện tại'
-    $('.cost', row).readOnly = !paid.disabled && !!paid.value
+  const buying = !!previous && qty > oldQty
+  paid.disabled = !buying
+  paid.closest('label').classList.toggle('hidden', !buying)
+  cost.readOnly = buying && !!paid.value
+  if (!buying) {
+    if (!initialize && !row.dataset.manualCost) {
+      cost.value = fmtMoneyInput(base?.cost || base?.price || (!previous ? parseMoney($('.price', row).value) : 0))
+    }
+    return
   }
-  if (initialize || row.dataset.manualCost) return
-  let cost = base?.cost || base?.price || price
-  if (qty > oldQty) {
-    const amount = (paid && !paid.disabled && parseMoney(paid.value)) || (qty - oldQty) * price
-    cost = Math.round((oldQty * cost + amount) / qty)
+
+  // Preserve a historical cost on edit. A new purchase must never inherit the
+  // preceding average as its purchase price simply because the quantity grew.
+  if (paid.value) {
+    const oldCapital = oldQty * (base?.cost || base?.price || 0)
+    cost.value = fmtMoneyInput(Math.round((oldCapital + parseMoney(paid.value)) / qty))
+  } else if (!row.dataset.manualCost && !initialize) {
+    cost.value = ''
   }
-  $('.cost', row).value = fmtMoneyInput(cost)
+  const estimate = estimatedPurchase(qty, parseMoney(cost.value), oldQty, base?.cost)
+  paid.placeholder = estimate ? 'Ước tính ' + vnd(estimate) : 'Nhập tổng tiền mua'
+  paid.required = !estimate
 }
 
 $$('[data-add]').forEach((b) => (b.onclick = () => $('input', addRow(b.dataset.add)).focus()))
@@ -685,8 +702,8 @@ $$('[data-add]').forEach((b) => (b.onclick = () => $('input', addRow(b.dataset.a
 function priceCost(r) {
   const price = parseMoney($('.price', r).value)
   const input = $('.paid', r)
-  const paid = input && !input.disabled ? parseMoney(input.value) || Number(input.dataset.estimate) : 0
-  return { ...(paid ? { paid } : {}), price, cost: parseMoney($('.cost', r).value) || price }
+  const paid = input.disabled ? 0 : parseMoney(input.value)
+  return { ...(paid ? { paid } : {}), price, cost: parseMoney($('.cost', r).value) || (input.disabled ? price : 0) }
 }
 
 function readForm() {
@@ -758,10 +775,6 @@ function fillForm(snap, date) {
   if (!$('#rows-cash').children.length) { addRow('cash', { name: 'Ngân hàng' }) }
   if (!$('#rows-gold').children.length) addRow('gold', { name: 'SJC' })
   if (!$('#rows-stocks').children.length) addRow('stocks')
-  for (const [i, row] of $$('#rows-gold .row').entries()) {
-    if (state.editing) $('.paid', row).value = fmtMoneyInput(snap?.gold?.[i]?.paid)
-    autoCost(row, true)
-  }
   $('#legacy-note').classList.toggle('hidden', !$('#f-note').value)
   $$('.group.collapsed .collapse').forEach(toggle => toggle.click())
   $('#entry-title').textContent = state.editing ? `Sửa ghi nhận ${fmtDate(state.editing)}` : 'Ghi nhận mới'
@@ -932,6 +945,12 @@ function metrics(r) {
   ].map(([label, value]) => `<div class="label">${label}<strong>${value}</strong></div>`).join('') + '</div>'
 }
 const extraSpent = r => sum(r.notes, n => n.unusual ? n.amount : 0)
+function purchaseHint(r) {
+  if (r.missingPurchase) return 'Thiếu tiền thực trả hoặc giá vốn. Chưa thể tính chi tiêu.'
+  if (r.quantityFell) return 'Số lượng tài sản giảm. Nếu tiền bán nằm trong số dư, chi tiêu có thể bị tính thấp.'
+  return r.estimated ? 'Tiền mua được ước tính từ chênh lệch giá vốn. Nhập tiền thực trả để có số chính xác.' : ''
+}
+
 function breakdown(r) {
   const extra = extraSpent(r)
   let text = 'Ngoài kế hoạch ' + vnd(extra)
@@ -950,8 +969,9 @@ function previewFlow(s) {
   $('#sum-income').textContent = moneyOrBlank(r.income)
   $('#sum-extra').textContent = vnd(extraSpent(r))
   $('#preview').innerHTML = metrics(r) +
-    `<p class="hint">Mua tài sản ${vnd(r.bought)} · Vốn vàng ${vnd(s.totals.goldCost)} · Lãi/lỗ vàng ${vnd(s.totals.gold - s.totals.goldCost)}</p>
-     <p class="hint">${breakdown(r)}</p>`
+    `<p class="hint">Mua tài sản ${previous ? moneyOrBlank(r.bought) : '—'} · Vốn vàng ${vnd(s.totals.goldCost)} · Lãi/lỗ vàng ${vnd(s.totals.gold - s.totals.goldCost)}</p>
+     <p class="hint">${breakdown(r)}</p>
+     <p class="hint">${previous ? purchaseHint({...r, missingPurchase:r.bought == null}) : ''}</p>`
 }
 
 let savingMode = 'monthly', flowRange = 12, flowYear = null
@@ -988,7 +1008,7 @@ function flowDelta(value, before, isRate = false) {
 function monthDetails(r, prev) {
   const delta = flowDelta(r.spent, prev?.spent)
   return `${metrics(r)}
-    <p class="flow-breakdown">${breakdown(r)}</p>
+    <p class="flow-breakdown">${breakdown(r)}</p><p class="hint">${purchaseHint(r)}</p>
     <p class="hint">Chi tiêu · ${delta}</p>
     ${r.records.map(s => `<div class="flow-record">
       <div><button class="btn btn-ghost btn-sm" data-record="${escapeHtml(s.date)}">Sửa ${fmtDate(s.date)}</button>
@@ -1119,6 +1139,12 @@ function renderFlow() {
   $('#flow-info').textContent = recorded.length
     ? `Tổng của ${complete.length}/${rows.length} tháng đủ dữ liệu. Khoảng trống là tháng thiếu dữ liệu. Chạm vào biểu đồ để xem ghi chú.`
     : 'Chưa có dòng tiền trong kỳ. Bạn có thể bổ sung thu nhập cho ghi nhận cũ trong Lịch sử.'
+  const notice = purchaseHint({
+    estimated: recorded.some(r => r.estimated),
+    quantityFell: recorded.some(r => r.quantityFell),
+    missingPurchase: recorded.some(r => r.missingPurchase),
+  })
+  if (notice) $('#flow-info').textContent += ' ' + notice
   $('#flow-details').innerHTML = rows.map((r,i) => r.records.length ? `
     <details><summary>${monthLabel(r.month)} · Chi ${moneyOrBlank(r.spent)} · Ngoài kế hoạch ${vnd(extraSpent(r))}</summary>
     ${monthDetails(r, priorMonth(i))}</details>` : '').reverse().join('') || '<p class="muted">Chưa có dòng tiền.</p>'
@@ -1420,11 +1446,11 @@ function showAnnual(r) {
   const delta = value => r.hasBaseline ? changeMoney(value) : '—'
   $('#annual-summary').innerHTML = moneyStats([
     ['Thu nhập', moneyOrBlank(r.income)], ['Chi tiêu', moneyOrBlank(r.spent)], ['Tiết kiệm', moneyOrBlank(r.saved)],
-    ['Mua vàng', r.hasBaseline ? vnd(r.goldBought) : '—'],
+    [r.goldEstimated ? 'Mua vàng (ước tính)' : 'Mua vàng', r.hasBaseline ? moneyOrBlank(r.goldBought) : '—'],
     ['Tài sản cuối kỳ', vnd(r.closing.total)], ['Thay đổi tài sản', delta(r.growth)],
     ['Thay đổi lãi/lỗ chưa chốt', delta(r.market)],
   ]) + `<p class="hint">Thu nhập có dữ liệu ${r.incomeMonths}/12 tháng. Chi tiêu và tiết kiệm tính trên ${r.completeMonths}/12 tháng đủ dữ liệu.
-    Thay đổi tài sản và lãi/lỗ tính giữa hai mốc trên. Tiền mua vàng dựa trên lượng tăng, dùng giá ghi nhận nếu thiếu số tiền thực trả.</p>`
+    Thay đổi tài sản và lãi/lỗ tính giữa hai mốc trên. Tiền mua vàng tính theo tiền thực trả hoặc chênh lệch giá vốn khi mua thêm.</p>`
   const peak = (row, key) => row ? monthName(row.month) + ' · ' + vnd(row[key]) : '—'
   const reasons = r.topSpending?.notes || []
   $('#annual-highlights').innerHTML = moneyStats([

@@ -1,4 +1,4 @@
-import { interval } from './flow.js?v=3'
+import { interval } from './flow.js?v=9'
 
 // Dữ liệu mẫu 12 tháng gần nhất (ngày 1 mỗi tháng) để xem thử khi không đăng nhập
 const round = (v, step) => Math.round(v / step) * step
@@ -36,6 +36,8 @@ export function sampleSnapshots() {
   }
   // Give the preview a full cash-flow example without changing stored user data.
   out.slice(1).forEach((s, i) => {
+    if (i === 4) s.gold[0].paid = 2 * sjcPrice(5)
+    if (i === 2) s.stocks[0].paid = 100 * fptPrice(3)
     const spent = [12, 18, 14, 10, 21, 15, 13, 11, 16, 12, 17][i] * 1e6
     const month = s.date.slice(0, 7)
     s.flow = { month, incomes: [{ name: 'Thu nhập mẫu', amount: 0 }], notes: [] }

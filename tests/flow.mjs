@@ -19,10 +19,25 @@ assert.equal(december.spent,17000000)
 assert.equal(december.saved,13000000)
 assert.equal(december.notes.length,1)
 assert.equal(monthly([start]).length,0)
-const stock = {...end,stocks:[{symbol:'FPT',qty:10,price:100000}]}
+const stock = {...end,stocks:[{symbol:'FPT',qty:10,price:100000,paid:1000000}]}
 assert.equal(interval(start,stock).spent,14000000)
 const revalued = {...end,gold:[{...end.gold[0],price:20000000}]}
 assert.equal(interval(start,revalued).spent,15000000)
 const noIncome = {...end,flow:{incomes:[{amount:0}]},cash:[{amount:35000000}]}
 assert.equal(interval(start,noIncome).saved,-3000000)
 assert.equal(interval(start,noIncome).spent,3000000)
+
+// Quote changes, even large ones, have no place in a cash-flow calculation.
+for (const price of [100, 20000000, 1e9]) {
+  const marked = {...stock, gold:[{...stock.gold[0],price}], stocks:[{...stock.stocks[0],price}]}
+  assert.equal(interval(start,marked).spent,14000000)
+  assert.equal(interval(start,marked).saved,16000000)
+  assert.equal(interval(start,{...end,gold:[{...start.gold[0],price}]}).spent,27000000)
+  const legacy = {...end,gold:[{name:'SJC',chi:4,cost:10500000,price}],stocks:[{symbol:'FPT',qty:10,cost:100000,price}]}
+  assert.equal(interval(start,legacy).spent,14000000)
+  assert.equal(interval(start,legacy).estimated,true)
+  const incomplete = {...end,gold:[{name:'SJC',chi:4,price}]}
+  assert.equal(interval(start,incomplete).spent,null)
+  assert.equal(monthly([start,incomplete])[0].saved,null)
+}
+assert.equal(interval(start,{...end,gold:[]}).quantityFell,true)
