@@ -10,7 +10,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='22' fill='%231baf7a'/><path d='M22 70 L42 48 L56 60 L78 32' stroke='white' stroke-width='9' fill='none' stroke-linecap='round' stroke-linejoin='round'/></svg>" />
   <link rel="stylesheet" href="css/style.css?v=6" />
-  <link rel="stylesheet" href="css/dashboard.css?v=6" />
+  <link rel="stylesheet" href="css/dashboard.css?v=7" />
   <script>
     try { if (localStorage.getItem("sr-private") === "1") document.documentElement.classList.add("private") } catch {}
     try { const t = localStorage.getItem('sr-theme'); if (t) document.documentElement.dataset.theme = t } catch (e) {}
@@ -247,6 +247,7 @@
           <section class="card">
             <div class="card-head"><h3>Hiệu quả đầu tư vàng</h3><span class="label" id="gold-date"></span></div>
             <div id="gold-summary"></div>
+            <div id="gold-trend" class="chart-box"><canvas id="gold-chart" aria-label="Vốn và giá thị trường vàng"></canvas></div>
             <div id="gold-simulator">
               <div class="card-head"><h4>Thử giá vàng</h4>
                 <label class="field">Giá giả định (₫/chỉ)<input id="gold-price" inputmode="numeric" class="money"></label>
@@ -268,9 +269,20 @@
       <section id="tab-flow" class="page">
         <div class="card">
           <div class="card-head"><h2>Dòng tiền</h2>
-            <select id="flow-range" aria-label="Khoảng thời gian"><option value="3">3 tháng</option><option value="6">6 tháng</option><option value="12" selected>12 tháng</option><option value="0">Tất cả</option></select>
             <button class="btn btn-primary btn-sm" data-goto="entry">Ghi nhận</button>
           </div>
+          <div class="flow-filters">
+            <div id="flow-range" class="seg" role="group" aria-label="Khoảng thời gian">
+              <button data-period="3">3T</button><button data-period="6">6T</button>
+              <button data-period="12">1N</button><button data-period="0">Tất cả</button>
+            </div>
+            <div id="year-nav">
+              <button id="year-back" class="icon-btn" aria-label="Năm trước">‹</button>
+              <button id="flow-year" class="text-action" title="Xem cả năm"></button>
+              <button id="year-forward" class="icon-btn" aria-label="Năm sau">›</button>
+            </div>
+          </div>
+          <p id="flow-period" class="label"></p>
           <div id="flow-summary" class="metrics"></div>
           <p class="hint" id="flow-info"></p>
         </div>
@@ -380,6 +392,10 @@
     </main>
   </div>
 
+  <dialog id="flow-sheet" aria-labelledby="sheet-title">
+    <div class="card-head"><h3 id="sheet-title"></h3><button class="btn btn-ghost btn-sm" autofocus>Đóng</button></div>
+    <div id="sheet-content"></div>
+  </dialog>
   <div id="loading" class="loading"><div class="spinner"></div></div>
   <div id="toast" class="toast"></div>
 
@@ -412,6 +428,6 @@
     </div>
   </template>
 
-  <script type="module" src="js/app.js?v=6"></script>
+  <script type="module" src="js/app.js?v=7"></script>
 </body>
 </html>

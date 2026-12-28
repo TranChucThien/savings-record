@@ -20,6 +20,11 @@ Web app ghi lại tài sản theo thời gian: **ngân hàng**, **vàng** (số 
 
 ## Dòng tiền
 
+- Chọn 3T, 6T, 1N để xem 3, 6 hoặc 12 tháng tính đến mốc mới nhất. Nhấn năm để xem từ tháng 1 đến tháng 12. Tháng thiếu dữ liệu được giữ trống. Số 0 là một giá trị đã ghi.
+- Chạm tên đường trên biểu đồ so sánh để bật/tắt thu nhập, chi tiêu hoặc tiết kiệm. Chạm vào điểm hoặc cột để xem số tiền, mức thay đổi và ghi chú. Đường nét đứt thể hiện trung bình các tháng có dữ liệu.
+- Tiết kiệm có ba cách xem. Lũy kế cộng các tháng đã biết trong kỳ đang chọn. Tỷ lệ bỏ trống khi thu nhập bằng 0. Biểu đồ vốn và giá trị vàng nằm trong Phân tích, theo năm.
+- Kiểm tra các chuỗi dữ liệu bằng `node --experimental-default-type=module tests/flow-charts.mjs`.
+
 - Lần đầu ghi số dư làm mốc. Từ lần sau, nhập các khoản thu kể từ mốc gần nhất, cập nhật số dư và số lượng tài sản. Nhập 0 nếu không có thu nhập. Để trống khi chưa biết.
 - Nếu chốt sổ vào đầu tháng sau, chọn lại **Tháng tính dòng tiền**. Mỗi lần ghi chỉ thuộc một tháng. Nhiều lần ghi trong cùng tháng được cộng lại. Để tránh thiếu số liệu, nhập thu nhập cho từng lần ghi. Dữ liệu cũ chưa có dòng tiền chỉ dùng làm mốc số dư.
 - Khi số chỉ tăng, nhập tổng tiền mua thêm cho từng loại vàng. Nếu bỏ trống, ứng dụng ước tính theo giá hiện tại. Cổ phiếu mua thêm cũng dùng giá hiện tại. Giữ tên loại vàng và mã cổ phiếu nhất quán giữa các lần ghi, mỗi loại một dòng. Hệ thống chỉ tính phần tăng số lượng giữa hai lần ghi.
@@ -54,6 +59,7 @@ js/dashboard.js         # Đọc số tiền, biểu đồ thu nhỏ và phân n
 css/dashboard.css       # Bố cục điện thoại, máy tính và chế độ ẩn số tiền
 js/analysis.js          # Tổng tài sản, báo cáo năm, mốc tài sản và vàng
 js/flow.js              # Dòng tiền theo kỳ và theo tháng
+js/flow-charts.js       # Trục tháng, chuỗi tiết kiệm và nhãn biểu đồ
 firestore.rules         # Rules (giống app IELTS, không cần sửa)
 ```
 

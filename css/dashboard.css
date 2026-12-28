@@ -208,3 +208,51 @@ body:has(dialog[open]) { overflow:hidden; }
   .asset-field.cost-field { grid-column:1/3; }
   .row + .row { border-top:1px solid var(--border); padding-top:12px; }
 }
+
+/* Dòng tiền */
+.flow-filters, #year-nav, .flow-readout, .flow-averages {
+  display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px;
+}
+.flow-filters { padding-bottom:10px; border-bottom:1px solid var(--border); }
+#year-nav { gap:2px; }
+#year-nav button:disabled { opacity:.3; cursor:default; }
+#flow-year { padding:6px 9px; border-radius:8px; }
+#flow-year[aria-pressed=true] { background:var(--surface-2); }
+#flow-period { margin:14px 0 8px; }
+#flow-summary > .metrics { grid-column:1 / -1; }
+.flow-plot .card-head { margin-bottom:8px; }
+.flow-plot h3 { display:flex; align-items:center; gap:8px; }
+.flow-plot h3:before { content:''; width:9px; height:9px; border-radius:50%; background:var(--series-color); }
+.flow-plot .chart-frame { padding-top:10px; }
+.flow-plot .zoom-chart { position:static; }
+.flow-plot .hint { margin-top:0; }
+.flow-readout { margin:14px 0; font-size:13px; color:var(--text-2); }
+.flow-readout strong { display:block; color:var(--text); font-size:clamp(20px,4vw,25px); letter-spacing:-.03em; }
+.flow-averages { font-size:12px; color:var(--muted); justify-content:flex-start; gap:12px 30px; padding:0 0 12px; }
+.flow-averages b { display:block; font-size:14px; color:var(--text); margin-top:2px; }
+.flow-averages span:first-child:before { content:''; display:inline-block; width:18px; margin:0 5px 3px 0; border-top:2px dashed var(--muted); }
+.saving-modes { width:max-content; max-width:100%; margin-top:12px; }
+#flow-sheet { width:min(540px,94vw); max-height:85dvh; padding:22px; border:none; border-radius:20px; color:var(--text); background:var(--surface); overscroll-behavior:contain; }
+#flow-sheet::backdrop { background:#07192773; backdrop-filter:blur(2px); }
+#flow-sheet .metrics, #flow-details .metrics { grid-template-columns:repeat(2,minmax(0,1fr)); margin:14px 0; }
+.flow-breakdown { background:var(--surface-2); padding:12px; border-radius:12px; font-size:14px; }
+.flow-record { margin-top:14px; padding-top:10px; border-top:1px solid var(--border); font-size:13px; overflow-wrap:anywhere; }
+.flow-record button { margin:0 5px 6px 0; }
+#gold-trend { height:245px; margin-bottom:18px; }
+.private :is(.flow-readout,.flow-averages,.flow-record,#sheet-content) { filter:blur(9px); pointer-events:none; user-select:none; }
+@media(max-width:650px) {
+  #flow-sheet { width:100vw; max-width:none; margin:auto 0 0; border-radius:22px 22px 0 0; padding:22px 18px calc(22px + env(safe-area-inset-bottom)); }
+  #flow-sheet[open] { animation:slide-in .2s ease-out; }
+  #flow-sheet .metrics strong,#flow-summary .metrics strong,#flow-details .metrics strong { font-size:14px; overflow-wrap:anywhere; }
+  #flow-summary .metrics { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  #flow-range button { font-size:12px; padding:7px 8px; }
+  #year-nav .icon-btn { width:27px; }
+  #flow-year { padding-inline:5px; }
+  .flow-averages { gap:12px; }
+  .flow-averages b { font-size:13px; }
+  .flow-readout { gap:3px; align-items:flex-start; flex-direction:column; }
+  .saving-modes { width:100%; }
+  .saving-modes button { flex:1; font-size:12px; padding:7px 3px; white-space:nowrap; }
+}
+@keyframes slide-in { from { transform:translateY(100%); } to { transform:translateY(0); } }
+@media(prefers-reduced-motion:reduce) { #flow-sheet[open] { animation:none; } }
