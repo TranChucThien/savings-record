@@ -653,9 +653,11 @@ function readForm() {
   }))
   const notes = $$('#expenses .row').map(r => ({
     date: $('input[type=date]', r).value, text: $('.description', r).value.trim(),
-    amount: parseMoney($('.amount', r).value), unusual: $('input[type=checkbox]', r).checked,
+    amount: parseMoney($('.amount', r).value), unusual: r.dataset.kind !== 'regular',
   })).filter(n => n.text || n.amount)
-  const returned = parseMoney($('#returned').value), lent = parseMoney($('#lent').value)
+  // Keep adjustments from existing records when only the notes are edited.
+  const original = state.editing && state.snaps.find(record => record.date === state.editing)
+  const { returned = 0, lent = 0 } = original?.flow || {}
   if (incomes.length || notes.length || returned || lent)
     s.flow = { month: $('#period').value || s.date.slice(0, 7), incomes, notes, returned, lent }
   s.totals = computeTotals(s)
@@ -695,7 +697,6 @@ function fillForm(snap, date) {
   $('#expenses').replaceChildren()
   for (const source of flow?.incomes?.length ? flow.incomes : [{}]) addIncome(source)
   for (const note of flow?.notes || []) addExpense(note)
-  for (const key of ['returned', 'lent']) $('#' + key).value = fmtMoneyInput(flow?.[key])
   $('#f-note').value = state.editing ? snap?.note || '' : ''
   if (snap) {
     ;(snap.cash || []).forEach((r) => addRow('cash', r))
@@ -709,6 +710,7 @@ function fillForm(snap, date) {
     if (state.editing) $('.paid', row).value = fmtMoneyInput(snap?.gold?.[i]?.paid)
     autoCost(row, true)
   }
+  $('#legacy-note').classList.toggle('hidden', !$('#f-note').value)
   $('#entry-title').textContent = state.editing ? `Sửa ghi nhận ${fmtDate(state.editing)}` : 'Ghi nhận mới'
   checkDate()
   updateSums()
@@ -765,7 +767,7 @@ function renderHistory() {
       market = `<span class="sub">${signed(f.market)}</span>`
     }
     return `<tr>
-      <td>${fmtDate(s.date)}${s.note ? `<span class="note" title="${escapeHtml(s.note)}">${escapeHtml(s.note)}</span>` : ''}</td>
+      <td>${fmtDate(s.date)}${(s.flow?.notes || []).map(n => `<span class="note">${escapeHtml(n.text)} · ${vnd(n.amount)}</span>`).join('')}${s.note ? `<span class="note" title="${escapeHtml(s.note)}">${escapeHtml(s.note)}</span>` : ''}</td>
       <td class="num">${vnd(t.cash)}</td>
       <td class="num">${vnd(t.gold)}</td>
       <td class="num">${vnd(t.stocks)}</td>
@@ -843,14 +845,23 @@ function addExpense(note = {}) {
   const row = document.createElement('div')
   row.className = 'row expense'
   row.innerHTML = `<input type="date" aria-label="Ngày chi">
-    <input class="description" placeholder="Nội dung khoản chi">
+    <input class="description" aria-label="Lý do chi" placeholder="Lý do chi, ví dụ sửa xe">
     <input class="money amount" inputmode="numeric" placeholder="Số tiền">
-    <label><input type="checkbox"> Bất thường</label>
     <button type="button" class="icon-btn del" title="Xoá ghi chú">×</button>`
   $('input[type=date]', row).value = note.date || $('#f-date').value
   $('.description', row).value = note.text || ''
   $('.amount', row).value = fmtMoneyInput(note.amount)
-  $('input[type=checkbox]', row).checked = !!note.unusual
+  if (note.unusual === false) {
+    row.dataset.kind = 'regular'
+    row.insertAdjacentHTML('beforeend', '<span class="legacy">Ghi chú cũ · Chi thông thường</span>')
+  }
+  const description = $('.description', row), amount = $('.amount', row)
+  amount.setAttribute('aria-label', 'Số tiền chi')
+  row.addEventListener('input', () => {
+    if (row.dataset.kind === 'regular') return
+    description.setCustomValidity(amount.value && !description.value.trim() ? 'Nhập lý do chi.' : '')
+    amount.required = !!description.value.trim()
+  })
   $('.del', row).onclick = () => { row.remove(); updateSums() }
   $('#expenses').append(row)
   return row
@@ -867,13 +878,13 @@ function metrics(r) {
     ['Tiết kiệm', moneyOrBlank(r.saved)], ['Tỷ lệ tiết kiệm', percent(rate(r))],
   ].map(([label, value]) => `<div class="label">${label}<strong>${value}</strong></div>`).join('') + '</div>'
 }
+const extraSpent = r => sum(r.notes, n => n.unusual ? n.amount : 0)
 function breakdown(r) {
-  const noted = sum(r.notes, n => n.amount)
-  const unusual = sum(r.notes, n => n.unusual ? n.amount : 0)
-  let text = 'Đã ghi chú ' + vnd(noted) + ' · Bất thường ' + vnd(unusual)
+  const extra = extraSpent(r)
+  let text = 'Ngoài kế hoạch ' + vnd(extra)
   if (r.spent != null) text += r.spent < 0 ? ' · Chi tiêu âm, hãy kiểm tra số dư và nguồn thu.'
-    : noted > r.spent ? ' · Tổng ghi chú vượt chi tiêu.'
-    : ' · Chưa ghi chú ' + vnd(r.spent - noted)
+    : extra > r.spent ? ' · Khoản ngoài kế hoạch vượt tổng chi tiêu.'
+    : ' · Chi còn lại ' + vnd(r.spent - extra)
   return text
 }
 
@@ -884,7 +895,8 @@ function previewFlow(s) {
     ? `Số dư ngày ${fmtDate(previous.date)} · ${vnd(r.opening)}`
     : 'Cần số dư của lần ghi trước để tính chi tiêu và tiết kiệm.'
   $('#sum-income').textContent = moneyOrBlank(r.income)
-  const warning = r.sold && !s.flow?.returned ? '<p class="warn">Số lượng tài sản giảm. Nhập tiền bán bên trên để tính chi tiêu.</p>' : ''
+  $('#sum-extra').textContent = vnd(extraSpent(r))
+  const warning = r.sold && !s.flow?.returned ? '<p class="warn">Số lượng tài sản giảm nên chưa đủ dữ liệu để tính chi tiêu và tiết kiệm.</p>' : ''
   $('#preview').innerHTML = metrics(r) + warning +
     `<p class="hint">Mua tài sản ${vnd(r.bought)} · Vốn vàng ${vnd(s.totals.goldCost)} · Lãi/lỗ vàng ${vnd(s.totals.gold - s.totals.goldCost)}</p>
      <p class="hint">${breakdown(r)}</p>`
@@ -908,11 +920,11 @@ function renderFlow() {
     ? `Tổng của ${complete.length}/${rows.length} tháng đủ dữ liệu. Dấu — nghĩa là thiếu số dư trước, thu nhập hoặc tiền bán.`
     : 'Nhập thu nhập trong Ghi nhận để xem dòng tiền. Có thể bổ sung cho ngày cũ từ Lịch sử.'
   $('#flow-details').innerHTML = [...rows].reverse().map(r => `
-    <details><summary>${escapeHtml(monthLabel(r.month))} · Chi ${moneyOrBlank(r.spent)} · ${r.notes.length} ghi chú</summary>
+    <details><summary>${escapeHtml(monthLabel(r.month))} · Chi ${moneyOrBlank(r.spent)} · Ngoài kế hoạch ${vnd(extraSpent(r))}</summary>
     <p>${breakdown(r)}</p>${metrics(r)}
     ${r.records.map(s => `<p><button class="btn btn-ghost btn-sm" data-record="${s.date}">Sửa ${fmtDate(s.date)}</button>
       ${(s.flow.incomes || []).map(i => escapeHtml(i.name || 'Thu nhập') + ' ' + vnd(i.amount)).join(' · ')}</p>
-      ${(s.flow.notes || []).map(n => `<p>${n.date ? escapeHtml(fmtDate(n.date)) : ''} · ${escapeHtml(n.text)} · ${vnd(n.amount)} ${n.unusual ? '(Bất thường)' : ''}</p>`).join('')}`).join('')}
+      ${(s.flow.notes || []).map(n => `<p>${n.date ? escapeHtml(fmtDate(n.date)) : ''} · ${escapeHtml(n.text)} · ${vnd(n.amount)} ${n.unusual ? '' : '(Chi thông thường)'}</p>`).join('')}`).join('')}
     </details>`).join('') || '<p class="muted">Chưa có dòng tiền.</p>'
   $$('[data-record]').forEach(b => b.onclick = () => {
     state.editing = b.dataset.record
@@ -961,10 +973,10 @@ function renderFlow() {
     plot('Thu nhập', labels, names.map((name, i) => series(name, sources.map((items, index) =>
       rows[index].income == null ? null : sum(items, item => sourceName(item) === name ? item.amount : 0)
     ), greens[i % greens.length])), { stacked: true })
-    const extra = rows.map(r => r.spent == null ? null : Math.min(Math.max(0, r.spent), sum(r.notes, n => n.unusual ? n.amount : 0)))
+    const extra = rows.map(r => r.spent == null ? null : Math.min(Math.max(0, r.spent), extraSpent(r)))
     plot('Chi tiêu', labels, [
       series('Thông thường', rows.map((r,i) => r.spent == null ? null : r.spent - extra[i]), '#f6a295'),
-      series('Bất thường', extra, '#db5053'),
+      series('Ngoài kế hoạch', extra, '#db5053'),
     ], { stacked: true })
     let running = 0
     const values = rows.map(r => r.saved == null ? null : savingMode === 'rate' ? rate(r)

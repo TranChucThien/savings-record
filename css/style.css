@@ -326,19 +326,18 @@ input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in sr
 #preview { background:var(--surface-2); padding:16px; border-radius:14px; margin:16px 0; }
 .purchase { grid-column:1 / -1; grid-row:2; max-width:320px; }
 #income, #expenses { margin-top:12px; }
-.expense { grid-template-columns:150px 1fr 160px auto 34px; }
-.expense label { font-size:13px; white-space:nowrap; }
-.expense input[type=checkbox] { width:auto; }
+.expense { grid-template-columns:150px 1fr 160px 34px; }
+.expense .legacy { grid-column:1 / -1; color:var(--muted); font-size:12px; }
 #tab-flow select { color:var(--text); background:var(--surface-2); padding:8px; border:1px solid var(--border); border-radius:10px; }
 #flow-details details { border-top:1px solid var(--border); margin-top:14px; padding-top:14px; overflow-wrap:anywhere; }
 summary { cursor:pointer; font-weight:600; }
-#flow-details p, .adjust .field { margin:10px 0; font-size:14px; }
+#flow-details p { margin:10px 0; font-size:14px; }
 #flow-charts .chart-box { height:240px; }
 @media(max-width: 850px) {
   .expense { grid-template-columns:1fr 1fr 34px; }
   .expense .description { grid-column:1 / 3; grid-row:1; }
   .expense .del { grid-column:3; grid-row:1; }
-  .expense label { grid-column:1 / 3; }
+  .expense input[type=date] { grid-column:1; }
   .purchase { grid-row:auto; }
   .tab { font-size:12px; padding:8px 2px; white-space:nowrap; }
 }

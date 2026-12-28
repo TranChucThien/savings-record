@@ -272,20 +272,13 @@
           </fieldset>
 
           <fieldset class="group">
-            <legend>Ghi chú chi tiêu</legend>
+            <legend>Ghi chú chi ngoài kế hoạch <span class="group-total" id="sum-extra"></span></legend>
+            <p class="hint">Ví dụ sửa xe 2.000.000 ₫. Các khoản này đã nằm trong chi tiêu, nên sẽ không bị trừ thêm.</p>
             <div class="rows" id="expenses"></div>
-            <button type="button" id="add-expense" class="btn btn-ghost btn-sm">+ Thêm ghi chú</button>
-            <p class="hint">Ghi chú chỉ giải thích khoản đã chi, không trừ tiền lần nữa.</p>
+            <button type="button" id="add-expense" class="btn btn-ghost btn-sm">+ Thêm khoản chi</button>
+            <label class="field hidden" id="legacy-note">Ghi chú cũ<input type="text" id="f-note"></label>
           </fieldset>
-          <details class="adjust"><summary>Bán tài sản, cho vay hoặc nhận lại tiền</summary>
-            <label class="field">Tiền thu từ bán vàng, cổ phiếu hoặc thu hồi nợ gốc<input class="money" id="returned" inputmode="numeric" placeholder="0"></label>
-            <label class="field">Tiền cho vay hoặc chuyển ra ngoài không tính là chi tiêu<input class="money" id="lent" inputmode="numeric" placeholder="0"></label>
-          </details>
           <div id="preview" aria-live="polite"></div>
-          <label class="field">
-            <span>Ghi chú chung</span>
-            <input type="text" id="f-note" placeholder="VD: nhận lương, mua thêm 1 chỉ…" />
-          </label>
 
           <div class="form-foot">
             <div>
