@@ -341,3 +341,34 @@ summary { cursor:pointer; font-weight:600; }
   .purchase { grid-row:auto; }
   .tab { font-size:12px; padding:8px 2px; white-space:nowrap; }
 }
+
+/* Phân tích */
+#tab-analysis select { color:var(--text); background:var(--surface); border:1px solid var(--border); border-radius:10px; padding:8px 12px; }
+#tab-analysis .metrics { grid-template-columns:repeat(auto-fit,minmax(190px,1fr)); margin:14px 0; }
+#tab-analysis .hint { line-height:1.7; overflow-wrap:anywhere; }
+#tab-analysis h4 { margin:18px 0 10px; }
+#milestones { display:grid; grid-template-columns:repeat(2,1fr); gap:18px 30px; margin-top:18px; }
+.target-row div, .scenario { display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; }
+.target-row span, .ranked-note { font-size:14px; }
+.target-row small, .ranked-note span:first-child { color:var(--muted); }
+.target-row progress { display:block; width:100%; height:10px; margin:7px 0; accent-color:var(--accent); }
+#gold-simulator { border-top:1px solid var(--border); padding-top:16px; }
+#gold-scenarios { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+#gold-scenarios .label { grid-column:1 / -1; }
+.scenario { padding:10px 14px; background:var(--surface-2); color:var(--text); border:1px solid transparent; border-radius:10px; font-size:14px; cursor:pointer; }
+.scenario:hover, .scenario:focus-visible { border-color:var(--accent); }
+.ranked-note { display:grid; grid-template-columns:auto 1fr auto; gap:12px; padding:12px 0; border-top:1px solid var(--border); overflow-wrap:anywhere; }
+@media(max-width:1080px) {
+  .topbar { flex-wrap:wrap; }
+  .tabs { order:3; width:100%; overflow-x:auto; }
+  .tab { flex:1; }
+}
+@media(max-width:650px) {
+  #milestones, #gold-scenarios { grid-template-columns:1fr; }
+  #tab-analysis .metrics { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  #tab-analysis .metrics strong { font-size:14px; overflow-wrap:anywhere; }
+  .ranked-note { grid-template-columns:1fr auto; gap:4px; }
+  .ranked-note span:first-child { grid-column:1 / -1; font-size:12px; }
+  #tab-analysis .field { width:100%; }
+  .tabs { gap:1px; }
+}

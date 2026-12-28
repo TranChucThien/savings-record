@@ -1,7 +1,8 @@
 // Each snapshot closes one interval. Market revaluation never enters cash flow.
-export function purchases(previous, current) {
+export function purchases(previous, current, onlyKind) {
   let bought = 0
   for (const [kind, key, qty] of [['gold', 'name', 'chi'], ['stocks', 'symbol', 'qty']]) {
+    if (onlyKind && onlyKind !== kind) continue
     const old = [...(previous?.[kind] || [])]
     for (const row of current[kind] || []) {
       const index = old.findIndex(r => r[key] === row[key])

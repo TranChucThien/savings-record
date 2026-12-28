@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='22' fill='%231baf7a'/><path d='M22 70 L42 48 L56 60 L78 32' stroke='white' stroke-width='9' fill='none' stroke-linecap='round' stroke-linejoin='round'/></svg>" />
-  <link rel="stylesheet" href="css/style.css?v=2" />
+  <link rel="stylesheet" href="css/style.css?v=3" />
   <script>
     try { const t = localStorage.getItem('sr-theme'); if (t) document.documentElement.dataset.theme = t } catch (e) {}
   </script>
@@ -46,6 +46,7 @@
         <button class="tab active" data-tab="overview">Tổng quan</button>
         <button class="tab" data-tab="entry">Ghi nhận</button>
         <button class="tab" data-tab="flow">Dòng tiền</button>
+        <button class="tab" data-tab="analysis">Phân tích</button>
         <button class="tab" data-tab="history">Lịch sử</button>
       </nav>
       <div class="user">
@@ -212,6 +213,54 @@
         </div>
       </section>
 
+      <section id="tab-analysis" class="page">
+        <div class="card-head">
+          <h2>Phân tích</h2>
+          <label>Năm <select id="analysis-year" aria-label="Năm phân tích"></select></label>
+        </div>
+        <div id="analysis-empty" class="card hidden">Thêm ghi nhận đầu tiên để xem phân tích.</div>
+        <div id="analysis-content">
+          <section class="card">
+            <div class="card-head"><h3>Tổng kết năm</h3><span id="report-period" class="label"></span></div>
+            <div id="annual-summary"></div>
+          </section>
+          <section class="card">
+            <div class="card-head"><h3>Dự báo mốc tài sản</h3>
+              <label class="field">Tiết kiệm dự kiến mỗi tháng (₫)
+                <input id="monthly-plan" class="money" inputmode="numeric">
+              </label>
+            </div>
+            <p class="hint" id="plan-basis"></p>
+            <div id="milestones" aria-live="polite"></div>
+          </section>
+          <section class="card">
+            <div class="card-head"><h3>Mức sống theo tháng</h3>
+              <select id="living-month" aria-label="Tháng phân tích chi tiêu"></select>
+            </div>
+            <div id="living-summary"></div>
+            <div class="chart-box" id="living-box"><canvas id="living-chart" aria-label="Chi thường xuyên theo tháng"></canvas></div>
+          </section>
+          <section class="card">
+            <div class="card-head"><h3>Hiệu quả đầu tư vàng</h3><span class="label" id="gold-date"></span></div>
+            <div id="gold-summary"></div>
+            <div id="gold-simulator">
+              <div class="card-head"><h4>Thử giá vàng</h4>
+                <label class="field">Giá giả định (₫/chỉ)<input id="gold-price" inputmode="numeric" class="money"></label>
+              </div>
+              <div id="gold-result" aria-live="polite"></div>
+              <div id="gold-scenarios"></div>
+              <p class="hint">Áp dụng cùng giá cho mọi loại vàng. Giá thử chỉ dùng để tính ở đây.</p>
+            </div>
+          </section>
+          <section class="card">
+            <h3>Thu nhập và chi tiêu nổi bật</h3>
+            <div id="annual-highlights"></div>
+            <h4>10 khoản chi ngoài kế hoạch lớn nhất</h4>
+            <div id="top-expenses"></div>
+          </section>
+        </div>
+      </section>
+
       <section id="tab-flow" class="page">
         <div class="card">
           <div class="card-head"><h2>Dòng tiền</h2>
@@ -358,6 +407,6 @@
     </div>
   </template>
 
-  <script type="module" src="js/app.js?v=2"></script>
+  <script type="module" src="js/app.js?v=3"></script>
 </body>
 </html>

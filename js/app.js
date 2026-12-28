@@ -4,7 +4,8 @@ import {
 } from './db.js'
 import { sampleSnapshots } from './sample.js'
 
-import { interval, monthly } from './flow.js?v=2'
+import { interval, monthly } from './flow.js?v=3'
+import { sum, computeTotals, annualReport, goldPosition, milestones, periodOf } from './analysis.js?v=3'
 
 const $ = (s, el = document) => el.querySelector(s)
 const $$ = (s, el = document) => [...el.querySelectorAll(s)]
@@ -44,20 +45,6 @@ function toast(msg) {
   t.classList.add('show')
   clearTimeout(toast._t)
   toast._t = setTimeout(() => t.classList.remove('show'), 2400)
-}
-
-const sum = (arr, f) => (arr || []).reduce((a, r) => a + f(r), 0)
-
-function computeTotals(s) {
-  const cash = sum(s.cash, (r) => r.amount || 0)
-  const gold = sum(s.gold, (r) => (r.chi || 0) * (r.price || 0))
-  const stocks = sum(s.stocks, (r) => (r.qty || 0) * (r.price || 0))
-  // Vốn = tiền tự bỏ vào: ngân hàng + giá vốn TB × số lượng (thiếu giá vốn → coi như bằng giá hiện tại)
-  const goldCost = sum(s.gold, (r) => (r.chi || 0) * (r.cost || r.price || 0))
-  const stocksCost = sum(s.stocks, (r) => (r.qty || 0) * (r.cost || r.price || 0))
-  const total = cash + gold + stocks
-  const capital = cash + goldCost + stocksCost
-  return { cash, gold, stocks, total, goldCost, stocksCost, capital, gain: total - capital }
 }
 
 // Thay đổi giữa 2 lần ghi nhận = tiết kiệm thêm (vốn tăng) + do giá (lãi/lỗ chưa chốt thay đổi)
@@ -167,6 +154,9 @@ async function showApp() {
   $('#avatar').src = u?.photoURL || ''
   $('#avatar').title = u?.email || ''
   $('#btn-logout').textContent = u ? 'Đăng xuất' : 'Thoát'
+  $('#analysis-year').replaceChildren()
+  $('#monthly-plan').value = ''
+  $('#gold-price').value = ''
   await reload()
   resetForm()
 }
@@ -182,6 +172,7 @@ async function reload() {
   renderHistory()
   renderReminder()
   if ($('#tab-flow').classList.contains('active')) renderFlow()
+  if (!state.snaps.length && $('#tab-analysis').classList.contains('active')) renderAnalysis()
 }
 
 // ---------- Tabs ----------
@@ -189,6 +180,7 @@ function goto(tab) {
   $$('.tab').forEach((b) => b.classList.toggle('active', b.dataset.tab === tab))
   $$('.page').forEach((p) => p.classList.toggle('active', p.id === 'tab-' + tab))
   if (tab === 'flow') renderFlow()
+  if (tab === 'analysis') renderAnalysis()
   if (tab === 'overview') renderCharts()
   window.scrollTo({ top: 0 })
 }
@@ -347,6 +339,7 @@ function baseOptions() {
 }
 
 function renderCharts() {
+  if ($('#tab-analysis').classList.contains('active')) return renderAnalysis()
   if ($('#tab-flow').classList.contains('active')) return renderFlow()
   if (!$('#tab-overview').classList.contains('active') || !state.snaps.length) return
   if (!window.Chart) return
@@ -989,6 +982,173 @@ function renderFlow() {
     series('Vốn', totals.map(t => t.goldCost), '#4386df'),
     series('Giá thị trường', totals.map(t => t.gold), '#d99b22'),
   ], { line: true })
+}
+
+// ---------- Phân tích ----------
+const moneyStats = items => '<div class="metrics">' + items.map(([name, value]) =>
+  `<div class="label">${name}<strong>${value}</strong></div>`).join('') + '</div>'
+const changeMoney = n => `<span class="${n < 0 ? 'down' : 'up'}">${n > 0 ? '+' : ''}${vnd(n)}</span>`
+const precisePct = n => n == null ? '—' : n.toLocaleString('vi-VN', { maximumFractionDigits: 2 }) + '%'
+const monthName = month => 'Tháng ' + Number(month.slice(5, 7))
+
+function amountControl(input, update) {
+  input.oninput = () => {
+    const offset = input.value.length - input.selectionStart
+    input.value = input.value ? parseMoney(input.value).toLocaleString('vi-VN') : ''
+    const cursor = Math.max(0, input.value.length - offset)
+    input.setSelectionRange(cursor, cursor)
+    update()
+  }
+}
+
+function showMilestones(report) {
+  const input = $('#monthly-plan')
+  const average = report.average
+  input.placeholder = average == null ? 'Nhập mức dự kiến' : vnd(average)
+  $('#plan-basis').textContent = `Tài sản ${vnd(report.closing.total)} ngày ${fmtDate(report.end.date)}. ` +
+    (average == null ? 'Chưa có mức tiết kiệm trung bình. ' :
+      `Trung bình ${report.completeMonths} tháng đủ dữ liệu là ${vnd(average)}/tháng. Xóa ô để dùng mức này. `) +
+    'Giả sử giá tài sản giữ nguyên và số tiền tiết kiệm mỗi tháng không đổi.'
+  function update() {
+    const amount = input.value ? parseMoney(input.value) : average
+    const targets = milestones(report.closing.total, amount, state.settings.goal?.amount)
+    $('#milestones').innerHTML = targets.map(({target, remaining, months}) => {
+      const eta = months === 0 ? 'Đã đạt' : months == null ? 'Cần mức tiết kiệm dương'
+        : months > 1200 ? 'Hơn 100 năm' : `${months} tháng · ${addMonths(report.end.date, months)}`
+      return `<div class="target-row">
+        <div><b>${compact(target)}</b><span>${eta}</span></div>
+        <progress max="${target}" value="${Math.max(0, report.closing.total)}"></progress>
+        ${remaining ? `<small>Còn thiếu ${vnd(remaining)}</small>` : ''}
+      </div>`
+    }).join('')
+  }
+  amountControl(input, update)
+  update()
+}
+
+function showLiving(report) {
+  const selector = $('#living-month')
+  const rows = report.rows.filter(r => r.spent != null)
+  const selected = selector.value
+  selector.replaceChildren(...rows.map(r => new Option(monthName(r.month), r.month)))
+  selector.value = rows.find(r => r.month === selected)?.month || rows.at(-1)?.month || ''
+  selector.hidden = !rows.length
+  $('#living-box').hidden = !window.Chart || !rows.some(r => r.regular != null)
+  if (!rows.length) {
+    $('#living-summary').textContent = 'Chưa có tháng đủ dữ liệu. Vào Lịch sử, sửa ghi nhận cuối kỳ và nhập thu nhập cho tháng tương ứng.'
+    return
+  }
+  function update() {
+    const r = rows[selector.selectedIndex]
+    $('#living-summary').innerHTML = moneyStats([
+      ['Tổng chi', vnd(r.spent)], ['Ngoài kế hoạch', vnd(r.extra)],
+      ['Chi thường xuyên', moneyOrBlank(r.regular)], ['Thường xuyên / ngày', moneyOrBlank(r.daily)],
+    ]) + (r.regular == null ? '<p class="warn">Chi tiêu âm hoặc tổng ghi chú vượt chi tiêu. Kiểm tra lại các khoản trong tháng.</p>' :
+      '<p class="hint">Chi thường xuyên là tổng chi trừ các khoản ngoài kế hoạch đã ghi chú. Trung bình ngày tính theo số ngày của tháng.</p>')
+  }
+  selector.onchange = update
+  update()
+  if ($('#living-box').hidden) return
+  const options = baseOptions()
+  options.scales.y.beginAtZero = true
+  options.plugins.legend.display = true
+  options.plugins.legend.labels = { color: cssVar('--text-2'), usePointStyle: true }
+  options.plugins.tooltip.callbacks = { label: c => c.dataset.label + ' · ' + vnd(c.parsed.y) }
+  options.onClick = (_, hits) => {
+    if (!hits.length) return
+    selector.selectedIndex = hits[0].index
+    update()
+  }
+  charts.living = new Chart($('#living-chart'), {
+    type: 'bar', options, data: {
+      labels: rows.map(r => monthName(r.month)),
+      datasets: [
+        { label: 'Chi thường xuyên', data: rows.map(r => r.regular), backgroundColor: cssVar('--accent'), borderRadius: 5, maxBarThickness: 50 },
+        { label: 'Tổng chi', type: 'line', data: rows.map(r => r.spent), borderColor: '#dc8a36', backgroundColor: '#dc8a36', order: -1 },
+      ],
+    },
+  })
+}
+
+function showGold(snapshot) {
+  const g = goldPosition(snapshot)
+  $('#gold-date').textContent = fmtDate(snapshot.date)
+  $('#gold-simulator').hidden = !g.chi
+  if (!g.chi) {
+    $('#gold-summary').textContent = 'Chưa có vàng tại thời điểm này.'
+    return
+  }
+  $('#gold-summary').innerHTML = moneyStats([
+    ['Đang giữ', g.chi.toLocaleString('vi-VN') + ' chỉ'], ['Giá vốn TB / chỉ', vnd(g.average)],
+    ['Giá ghi nhận TB / chỉ', vnd(g.price)], ['Tổng vốn', vnd(g.cost)],
+    ['Giá trị', vnd(g.value)], ['Lãi/lỗ tạm tính', changeMoney(g.gain)],
+    ['Hiệu suất', precisePct(g.performance)], ['Cần tăng để hòa vốn', g.gain > 0 ? 'Đang có lãi' : g.gain === 0 ? 'Đã hòa vốn' : precisePct(g.recovery)],
+  ])
+  const input = $('#gold-price')
+  input.placeholder = vnd(g.price)
+  function update() {
+    const price = input.value ? parseMoney(input.value) : g.price
+    const value = price * g.chi
+    $('#gold-result').innerHTML = moneyStats([['Giá trị giả định', vnd(value)], ['Lãi/lỗ giả định', changeMoney(value - g.cost)]])
+  }
+  amountControl(input, update)
+  update()
+  const center = Math.max(3, Math.round(g.average / 1e6))
+  $('#gold-scenarios').innerHTML = '<div class="label">Chọn giá mỗi chỉ để xem lãi/lỗ</div>' +
+    Array.from({length: 6}, (_, i) => {
+      const price = (center - 2 + i) * 1e6
+      return `<button class="scenario" data-price="${price}"><span>${vnd(price)}</span>${changeMoney(price * g.chi - g.cost)}</button>`
+    }).join('')
+  $$('#gold-scenarios button').forEach(b => b.onclick = () => {
+    input.value = fmtMoneyInput(Number(b.dataset.price))
+    update()
+  })
+}
+
+function showAnnual(r) {
+  $('#report-period').textContent = fmtDate(r.start.date) + ' – ' + fmtDate(r.end.date)
+  const delta = value => r.hasBaseline ? changeMoney(value) : '—'
+  $('#annual-summary').innerHTML = moneyStats([
+    ['Thu nhập', moneyOrBlank(r.income)], ['Chi tiêu', moneyOrBlank(r.spent)], ['Tiết kiệm', moneyOrBlank(r.saved)],
+    ['Mua vàng', r.hasBaseline ? vnd(r.goldBought) : '—'],
+    ['Tài sản cuối kỳ', vnd(r.closing.total)], ['Thay đổi tài sản', delta(r.growth)],
+    ['Thay đổi lãi/lỗ chưa chốt', delta(r.market)],
+  ]) + `<p class="hint">Thu nhập có dữ liệu ${r.incomeMonths}/12 tháng. Chi tiêu và tiết kiệm tính trên ${r.completeMonths}/12 tháng đủ dữ liệu.
+    Thay đổi tài sản và lãi/lỗ tính giữa hai mốc trên. Tiền mua vàng dựa trên lượng tăng, dùng giá ghi nhận nếu thiếu số tiền thực trả.</p>`
+  const peak = (row, key) => row ? monthName(row.month) + ' · ' + vnd(row[key]) : '—'
+  const reasons = r.topSpending?.notes || []
+  $('#annual-highlights').innerHTML = moneyStats([
+    ['Thu nhập cao nhất', peak(r.topIncome, 'income')], ['Chi nhiều nhất', peak(r.topSpending, 'spent')],
+  ]) + (r.topSpending ? '<p class="hint">Ghi chú tháng chi nhiều nhất · ' +
+    (reasons.map(n => escapeHtml(n.text || 'Khoản chi') + ' ' + vnd(n.amount)).join(' · ') || 'Chưa có ghi chú') + '</p>' : '')
+  $('#top-expenses').innerHTML = r.topNotes.map(n => `<div class="ranked-note">
+    <span>${n.date ? escapeHtml(fmtDate(n.date)) : monthName(n.month)}</span>
+    <b>${escapeHtml(n.text || 'Khoản chi')}</b><span>${vnd(n.amount)}</span></div>`).join('') ||
+    '<p class="hint">Chưa có khoản ngoài kế hoạch nào trong năm.</p>'
+}
+
+function renderAnalysis() {
+  charts.living?.destroy()
+  charts.living = null
+  const selector = $('#analysis-year')
+  const years = [...new Set(state.snaps.map(s => periodOf(s).slice(0, 4)))].sort().reverse()
+  const current = selector.value
+  selector.replaceChildren(...years.map(y => new Option(y, y)))
+  if (years.includes(current)) selector.value = current
+  selector.parentElement.hidden = !years.length
+  $('#analysis-empty').classList.toggle('hidden', !!years.length)
+  $('#analysis-content').hidden = !years.length
+  if (!years.length) return
+  const report = annualReport(state.snaps, selector.value)
+  showAnnual(report)
+  showMilestones(report)
+  showLiving(report)
+  showGold(report.end)
+}
+$('#analysis-year').onchange = () => {
+  $('#monthly-plan').value = ''
+  $('#gold-price').value = ''
+  renderAnalysis()
 }
 
 // ---------- Khởi động ----------

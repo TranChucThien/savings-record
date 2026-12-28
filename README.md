@@ -26,14 +26,24 @@ Web app ghi lại tài sản theo thời gian: **ngân hàng**, **vàng** (số 
 - Tiết kiệm = thay đổi số dư ngân hàng + tiền mua tài sản. Chi tiêu = thu nhập − tiết kiệm. Mỗi ghi chú chi ngoài kế hoạch có ngày, lý do và số tiền. Tổng ngoài kế hoạch được hiển thị theo tháng và không trừ thêm vào số dư. Mở chi tiết tháng để sửa hoặc thêm ghi chú vào lần ghi đã lưu.
 - Kiểm tra phép tính bằng `node --experimental-default-type=module tests/flow.mjs`.
 
+## Phân tích
+
+- Chọn năm theo tháng dòng tiền, mặc định theo ngày ghi nhận. Tổng kết ghi rõ số tháng có dữ liệu và mốc đầu, cuối kỳ. Nếu không có mốc trước năm đó, lần ghi đầu tiên làm số dư đầu kỳ. Thay đổi lãi/lỗ là chênh lệch lãi/lỗ chưa chốt giữa hai mốc.
+- Dự báo lấy tài sản cuối kỳ và mức tiết kiệm trung bình của các tháng đủ dữ liệu trong năm. Có thể nhập mức khác để thử các mốc 300 triệu, 500 triệu, 1 tỷ, 2 tỷ và mục tiêu cá nhân. Giả định giá tài sản giữ nguyên.
+- Chi thường xuyên bằng tổng chi trừ các khoản ngoài kế hoạch đã ghi chú. Trung bình ngày chia cho số ngày của tháng. Chọn tháng để xem chi tiết.
+- Vàng dùng giá ghi nhận cuối kỳ. Giá thử áp dụng cho toàn bộ số chỉ và không ghi vào lịch sử. Nếu thiếu giá vốn, ứng dụng dùng giá tại lần ghi như trên Tổng quan.
+- Chạy kiểm thử bằng `node --experimental-default-type=module tests/analysis.mjs`.
+
 ## Cấu trúc
 
 ```
-index.html              # Giao diện (4 tab: Tổng quan / Ghi nhận / Dòng tiền / Lịch sử)
+index.html              # Giao diện (5 tab: Tổng quan / Ghi nhận / Dòng tiền / Phân tích / Lịch sử)
 css/style.css           # Style, tự đổi sáng/tối
 js/firebase-config.js   # Thông tin kết nối Firebase
 js/db.js                # Auth + đọc/ghi Firestore
 js/app.js               # Logic, form, chart
+js/analysis.js          # Tổng tài sản, báo cáo năm, mốc tài sản và vàng
+js/flow.js              # Dòng tiền theo kỳ và theo tháng
 firestore.rules         # Rules (giống app IELTS, không cần sửa)
 ```
 
