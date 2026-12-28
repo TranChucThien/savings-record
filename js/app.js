@@ -4,7 +4,7 @@ import {
 } from './db.js'
 import { sampleSnapshots } from './sample.js'
 
-import { interval, monthly } from './flow.js'
+import { interval, monthly } from './flow.js?v=2'
 
 const $ = (s, el = document) => el.querySelector(s)
 const $$ = (s, el = document) => [...el.querySelectorAll(s)]
@@ -659,11 +659,8 @@ function readForm() {
     date: $('input[type=date]', r).value, text: $('.description', r).value.trim(),
     amount: parseMoney($('.amount', r).value), unusual: r.dataset.kind !== 'regular',
   })).filter(n => n.text || n.amount)
-  // Keep adjustments from existing records when only the notes are edited.
-  const original = state.editing && state.snaps.find(record => record.date === state.editing)
-  const { returned = 0, lent = 0 } = original?.flow || {}
-  if (incomes.length || notes.length || returned || lent)
-    s.flow = { month: $('#period').value || s.date.slice(0, 7), incomes, notes, returned, lent }
+  if (incomes.length || notes.length)
+    s.flow = { month: $('#period').value || s.date.slice(0, 7), incomes, notes }
   s.totals = computeTotals(s)
   return s
 }
@@ -900,8 +897,7 @@ function previewFlow(s) {
     : 'Cần số dư của lần ghi trước để tính chi tiêu và tiết kiệm.'
   $('#sum-income').textContent = moneyOrBlank(r.income)
   $('#sum-extra').textContent = vnd(extraSpent(r))
-  const warning = r.sold && !s.flow?.returned ? '<p class="warn">Số lượng tài sản giảm nên chưa đủ dữ liệu để tính chi tiêu và tiết kiệm.</p>' : ''
-  $('#preview').innerHTML = metrics(r) + warning +
+  $('#preview').innerHTML = metrics(r) +
     `<p class="hint">Mua tài sản ${vnd(r.bought)} · Vốn vàng ${vnd(s.totals.goldCost)} · Lãi/lỗ vàng ${vnd(s.totals.gold - s.totals.goldCost)}</p>
      <p class="hint">${breakdown(r)}</p>`
 }
@@ -921,7 +917,7 @@ function renderFlow() {
   const total = key => complete.length ? sum(complete, r => r[key]) : null
   $('#flow-summary').innerHTML = metrics({ income: total('income'), spent: total('spent'), saved: total('saved') })
   $('#flow-info').textContent = rows.length
-    ? `Tổng của ${complete.length}/${rows.length} tháng đủ dữ liệu. Dấu — nghĩa là thiếu số dư trước, thu nhập hoặc tiền bán.`
+    ? `Tổng của ${complete.length}/${rows.length} tháng đủ dữ liệu. Dấu — nghĩa là thiếu số dư trước hoặc thu nhập.`
     : 'Nhập thu nhập trong Ghi nhận để xem dòng tiền. Có thể bổ sung cho ngày cũ từ Lịch sử.'
   $('#flow-details').innerHTML = [...rows].reverse().map(r => `
     <details><summary>${escapeHtml(monthLabel(r.month))} · Chi ${moneyOrBlank(r.spent)} · Ngoài kế hoạch ${vnd(extraSpent(r))}</summary>

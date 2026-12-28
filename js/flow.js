@@ -1,31 +1,28 @@
 // Each snapshot closes one interval. Market revaluation never enters cash flow.
 export function purchases(previous, current) {
-  let bought = 0, sold = false
+  let bought = 0
   for (const [kind, key, qty] of [['gold', 'name', 'chi'], ['stocks', 'symbol', 'qty']]) {
     const old = [...(previous?.[kind] || [])]
     for (const row of current[kind] || []) {
       const index = old.findIndex(r => r[key] === row[key])
       const base = index < 0 ? null : old.splice(index, 1)[0]
       const change = row[qty] - (base?.[qty] || 0)
-      if (change < 0) sold = true
       if (change > 0) bought += row.paid || Math.round(change * row.price)
     }
-    if (old.some(r => r[qty] > 0)) sold = true
   }
-  return { bought, sold }
+  return bought
 }
 
 export function interval(previous, current) {
   const f = current.flow || {}
   const notes = f.notes || []
   const income = f.incomes?.length ? f.incomes.reduce((n, r) => n + r.amount, 0) : null
-  const { bought, sold } = purchases(previous, current)
+  const bought = purchases(previous, current)
   const cash = s => (s.cash || []).reduce((n, r) => n + r.amount, 0)
   const opening = previous ? cash(previous) : null
-  const saved = previous && (!sold || f.returned)
-    ? cash(current) - opening + bought + (f.lent || 0) - (f.returned || 0) : null
+  const saved = previous ? cash(current) - opening + bought : null
   const spent = saved == null || income == null ? null : income - saved
-  return { opening, bought, sold, income, spent, saved: spent == null ? null : saved, notes }
+  return { opening, bought, income, spent, saved: spent == null ? null : saved, notes }
 }
 
 export function monthly(snaps) {
