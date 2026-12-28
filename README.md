@@ -20,6 +20,8 @@ Web app ghi lại tài sản theo thời gian: **ngân hàng**, **vàng** (số 
 
 ## Dòng tiền
 
+- Khi chỉ có số dư cũ, tab hiển thị thay đổi vốn giữa các mốc và biểu đồ vàng nếu có. Thay đổi vốn tính từ số dư và giá vốn đầu tư, không phải thu nhập. Chạm cột hoặc mở chi tiết từng kỳ để bổ sung thu nhập cho đúng tháng. Khi có dòng tiền, biểu đồ vàng tiếp tục có trong Phân tích.
+
 - Chọn 3T, 6T, 1N để xem 3, 6 hoặc 12 tháng tính đến mốc mới nhất. Nhấn năm để xem từ tháng 1 đến tháng 12. Tháng thiếu dữ liệu được giữ trống. Số 0 là một giá trị đã ghi.
 - Chạm tên đường trên biểu đồ so sánh để bật/tắt thu nhập, chi tiêu hoặc tiết kiệm. Chạm vào điểm hoặc cột để xem số tiền, mức thay đổi và ghi chú. Đường nét đứt thể hiện trung bình các tháng có dữ liệu.
 - Tiết kiệm có ba cách xem. Lũy kế cộng các tháng đã biết trong kỳ đang chọn. Tỷ lệ bỏ trống khi thu nhập bằng 0. Biểu đồ vốn và giá trị vàng nằm trong Phân tích, theo năm.

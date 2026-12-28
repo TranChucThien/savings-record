@@ -5,7 +5,7 @@ import {
 import { sampleSnapshots } from './sample.js?v=6'
 
 import { interval, monthly } from './flow.js?v=3'
-import { sum, computeTotals, annualReport, goldPosition, milestones, periodOf, monthsBetween, monthlyGrowth } from './analysis.js?v=4'
+import { sum, computeTotals, annualReport, goldPosition, milestones, periodOf, monthsBetween, monthlyGrowth, balanceHistory } from './analysis.js?v=5'
 
 import { moneyWords, sparkPath, heatLevels, changeLabel } from './dashboard.js?v=6'
 
@@ -1023,6 +1023,74 @@ function flowStats(rows, values, format, isRate, previous) {
     </div>`
 }
 
+// Older snapshots contain balances and acquisition costs but no income.
+// Keep their capital changes separate from months with confirmed cash flow.
+function showBalanceHistory(history) {
+  const {snapshots, intervals} = history
+  const last = computeTotals(snapshots.at(-1))
+  const growth = intervals.length ? sum(intervals, r => r.change) : null
+  $('#flow-summary').innerHTML = moneyStats([
+    ['Số dư cuối kỳ', vnd(last.cash)], ['Vốn vàng', vnd(last.goldCost)],
+    ['Vốn cổ phiếu', vnd(last.stocksCost)], ['Thay đổi vốn', moneyOrBlank(growth)],
+  ])
+  $('#flow-info').textContent = intervals.length
+    ? 'Đang hiển thị số dư và thay đổi vốn. Bổ sung thu nhập ở từng kỳ bên dưới để tính chi tiêu và tỷ lệ tiết kiệm.'
+    : 'Đây là mốc số dư đầu tiên. Cần thêm một lần ghi nhận và thu nhập để tính chi tiêu.'
+  if (!window.Chart) return
+  function chart(title, description) {
+    const card = document.createElement('section')
+    card.className = 'card flow-plot'
+    card.innerHTML = `<div class="card-head"><h3>${title}</h3></div>
+      <p class="hint">${description}</p><div class="chart-box"><canvas aria-label="${title}"></canvas></div>`
+    $('#flow-charts').append(card)
+    chartZoom($('.chart-box',card))
+    $('.card-head',card).append($('.zoom-chart',card))
+    return $('canvas',card)
+  }
+  if (intervals.length) {
+    const values = intervals.map(r => r.change)
+    const options = baseOptions()
+    options.scales.y.beginAtZero = true
+    options.layout = {padding:{top:28,bottom:16}}
+    options.plugins.tooltip.callbacks = {
+      title: items => {
+        const r = intervals[items[0].dataIndex]
+        return fmtDate(r.previous.date) + ' – ' + fmtDate(r.snapshot.date)
+      },
+      label: c => 'Thay đổi vốn · ' + vnd(c.raw),
+    }
+    options.onClick = (_,hits) => {
+      if (!hits.length || document.documentElement.classList.contains('private')) return
+      const r = intervals[hits[0].index]
+      $('#sheet-title').textContent = fmtDate(r.previous.date) + ' – ' + fmtDate(r.snapshot.date)
+      $('#sheet-content').innerHTML = balanceDetail(r)
+      sheet.showModal()
+    }
+    flowCharts.push(new Chart(chart('Thay đổi vốn từng kỳ',
+      'Chênh lệch số dư và giá vốn đầu tư giữa hai lần ghi, không tính biến động giá thị trường. Chạm vào cột để bổ sung thu nhập.'), {
+      type:'bar', options,
+      data:{ labels:intervals.map(r => fmtDate(r.snapshot.date)), datasets:[{
+        label:'Thay đổi vốn', data:values, backgroundColor:values.map(v => v < 0 ? flowColors.spent : flowColors.saved),
+        maxBarThickness:58, borderRadius:5,
+      }] },
+      plugins:[flowAnnotations(values, compact, cssVar('--text'), cssVar('--muted'))],
+    }))
+  }
+  if (snapshots.some(s => s.gold?.some(g => g.chi))) {
+    flowCharts.push(goldTrendChart(chart('Vàng đang nắm giữ','Vốn và giá trị theo từng lần ghi nhận.'), snapshots))
+  }
+}
+
+function balanceDetail({snapshot, previous, change}) {
+  return `<div class="flow-record">
+    <p>Số dư ${fmtDate(previous.date)} · ${vnd(computeTotals(previous).cash)}</p>
+    <p>Số dư ${fmtDate(snapshot.date)} · ${vnd(computeTotals(snapshot).cash)}</p>
+    <p>Thay đổi vốn · ${changeMoney(change)}</p>
+    <button class="btn btn-primary btn-sm" data-record="${escapeHtml(snapshot.date)}">Bổ sung thu nhập</button>
+    <p class="hint">Nếu ghi nhận đầu tháng, chọn tháng dòng tiền tương ứng trước khi lưu.</p>
+  </div>`
+}
+
 function renderFlow() {
   for (const chart of flowCharts.splice(0)) chart.destroy()
   $('#flow-charts').replaceChildren()
@@ -1054,12 +1122,24 @@ function renderFlow() {
   $('#flow-details').innerHTML = rows.map((r,i) => r.records.length ? `
     <details><summary>${monthLabel(r.month)} · Chi ${moneyOrBlank(r.spent)} · Ngoài kế hoạch ${vnd(extraSpent(r))}</summary>
     ${monthDetails(r, priorMonth(i))}</details>` : '').reverse().join('') || '<p class="muted">Chưa có dòng tiền.</p>'
-  if (!recorded.length) return
+  const history = balanceHistory(state.snaps, rows[0].month, rows.at(-1).month)
+  const missing = history.intervals.filter(r => !r.snapshot.flow)
+  if (missing.length) {
+    const details = missing.reverse().map(r => `<details>
+      <summary>${fmtDate(r.previous.date)} – ${fmtDate(r.snapshot.date)} · Chưa nhập thu nhập</summary>
+      ${balanceDetail(r)}</details>`).join('')
+    if (recorded.length) $('#flow-details').insertAdjacentHTML('beforeend',details)
+    else $('#flow-details').innerHTML = details
+  }
+  const onlyBalances = !complete.length && history.snapshots.length && !recorded.some(r => r.income != null)
+  if (onlyBalances) showBalanceHistory(history)
+  if (!recorded.length && !history.snapshots.length) return
   if (!window.Chart) {
     $('#flow-info').textContent += ' Không tải được thư viện biểu đồ.'
     return
   }
 
+  if (onlyBalances) return
   const labels = rows.map(r => monthLabel(r.month))
   const series = (label, data, color) => ({ label, data, backgroundColor:color, borderColor:color,
     borderRadius:5, maxBarThickness:58, tension:.28, pointRadius:3, pointHoverRadius:5, borderWidth:0 })
@@ -1173,16 +1253,19 @@ function renderFlow() {
 
 function showGoldTrend(year) {
   const snapshots = state.snaps.filter(s => periodOf(s).slice(0,4) === year)
-  const totals = snapshots.map(computeTotals)
   const box = $('#gold-trend')
-  box.hidden = !window.Chart || !totals.some(t => t.goldCost || t.gold)
-  if (box.hidden) return
+  box.hidden = !window.Chart || !snapshots.some(s => s.gold?.some(g => g.chi))
+  if (!box.hidden) charts.gold = goldTrendChart($('#gold-chart'), snapshots)
+}
+
+function goldTrendChart(canvas, snapshots) {
+  const totals = snapshots.map(computeTotals)
   const options = baseOptions()
   options.scales.y.beginAtZero = true
   options.plugins.legend = {display:true,labels:{color:cssVar('--text-2'), usePointStyle:true}}
   options.plugins.tooltip.callbacks = { afterLabel:changeLabel, label:c => c.dataset.label + ' · ' + vnd(c.parsed.y) }
   const line = (label,key,color) => ({label,data:totals.map(t => t[key]),borderColor:color,backgroundColor:color,tension:.28})
-  charts.gold = new Chart($('#gold-chart'),{type:'line',options,data:{
+  return new Chart(canvas,{type:'line',options,data:{
     labels:snapshots.map(s => fmtDate(s.date)),
     datasets:[line('Vốn','goldCost','#4386df'),line('Giá thị trường','gold','#d99b22')],
   }})

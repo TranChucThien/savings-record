@@ -83,3 +83,18 @@ export function annualReport(snaps, year) {
     topIncome: peak(incomes, 'income'), topSpending: peak(complete, 'spent'), topNotes: notes.slice(0, 10),
   }
 }
+
+// Filter by the closing date but preserve the opening balance outside the range.
+export function balanceHistory(snaps, first, last) {
+  const snapshots = [], intervals = []
+  snaps.forEach((snapshot, i) => {
+    const period = periodOf(snapshot)
+    if (period < first || period > last) return
+    snapshots.push(snapshot)
+    const previous = snaps[i-1]
+    if (!previous) return
+    const change = computeTotals(snapshot).capital - computeTotals(previous).capital
+    intervals.push({ snapshot, previous, change })
+  })
+  return { snapshots, intervals }
+}

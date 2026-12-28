@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { annualReport, goldPosition, milestones, monthlyGrowth } from '../js/analysis.js'
+import { balanceHistory, annualReport, goldPosition, milestones, monthlyGrowth } from '../js/analysis.js'
 
 const m = 1e6
 const opening = { date: '2023-12-31', cash: [{amount:50*m}], gold:[{name:'A',chi:2,cost:10*m,price:11*m}] }
@@ -45,3 +45,12 @@ assert.equal(monthlyGrowth(base,latest),10*m)
 assert.equal(milestones(230*m, monthlyGrowth(base,latest))[0].months,7)
 assert.equal(monthlyGrowth(base,base),null)
 assert.equal(monthlyGrowth(base,{...latest,cash:[]}) < 0,true)
+
+const legacy = [base, {date:'2026-10-02',cash:[{amount:190*m}],gold:[{name:'A',chi:1,cost:8*m,price:12*m}]}, latest]
+const history = balanceHistory(legacy,'2026-10','2026-12')
+assert.equal(history.snapshots.length,2)
+assert.equal(history.intervals[0].previous,base)
+assert.deepEqual(history.intervals.map(r=>r.change),[-2*m,32*m])
+assert.equal(balanceHistory(legacy,'2026-09','2026-09').intervals.length,0)
+assert.equal(balanceHistory(legacy,'2025-01','2025-12').snapshots.length,0)
+assert.equal(legacy.some(s=>s.flow),false)
