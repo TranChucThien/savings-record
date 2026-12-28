@@ -1,5 +1,5 @@
 import {
-  signIn, signOut, onUser, listSnapshots, saveSnapshot, deleteSnapshot, localList, localClear,
+  signIn, signOut, onUser, preloadAuth, isInAppBrowser, listSnapshots, saveSnapshot, deleteSnapshot, localList, localClear,
   getSettings, saveSettings, localSettings,
 } from './db.js'
 import { sampleSnapshots } from './sample.js'
@@ -84,6 +84,10 @@ let justSignedIn = false
 
 async function login(errEl) {
   if (errEl) errEl.textContent = ''
+  if (isInAppBrowser()) {
+    const msg = 'Trình duyệt trong app (Zalo/Facebook...) không hỗ trợ đăng nhập Google. Hãy mở trang này bằng Safari hoặc Chrome.'
+    return errEl ? (errEl.textContent = msg) : toast(msg)
+  }
   justSignedIn = true
   startAuth()
   try { await signIn() } catch (e) {
@@ -994,6 +998,7 @@ function renderFlow() {
 // ---------- Khởi động ----------
 if (isGuest()) {
   showApp().then(hideLoading)
+  preloadAuth()
 } else {
   startAuth()
   // Mạng chậm: không bắt chờ mãi ở màn hình loading

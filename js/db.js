@@ -3,7 +3,7 @@ import { firebaseConfig } from './firebase-config.js'
 // Firebase chỉ được tải khi cần (đăng nhập / đang có session cloud),
 // chế độ "trên máy" chạy được cả khi không load được Firebase.
 const V = '12.3.0'
-let fbPromise
+let fbPromise, fbReady
 function fb() {
   fbPromise ??= Promise.all([
     import(`https://www.gstatic.com/firebasejs/${V}/firebase-app.js`),
@@ -11,17 +11,24 @@ function fb() {
     import(`https://www.gstatic.com/firebasejs/${V}/firebase-firestore.js`),
   ]).then(([appMod, authMod, fsMod]) => {
     const app = appMod.initializeApp(firebaseConfig)
-    return { auth: authMod.getAuth(app), db: fsMod.getFirestore(app), A: authMod, F: fsMod }
+    return (fbReady = { auth: authMod.getAuth(app), db: fsMod.getFirestore(app), A: authMod, F: fsMod })
   })
   return fbPromise
 }
+// Tải sẵn Firebase để lúc bấm "Đăng nhập" mở popup ngay trong cú click
+// (nếu phải chờ tải SDK, trình duyệt coi popup không do người dùng mở).
+export const preloadAuth = () => fb().catch(() => {})
+
+// Trình duyệt nhúng trong app (Zalo, Facebook, Messenger, Instagram, Line...) không hỗ trợ
+// popup đăng nhập Google → lỗi "missing initial state". Cần mở bằng Safari/Chrome.
+export const isInAppBrowser = () => /Zalo|FBAN|FBAV|FB_IAB|Messenger|Instagram|Line\/|MicroMessenger|; wv\)/i.test(navigator.userAgent)
 
 // Mỗi lần ghi nhận = 1 document, id là ngày (YYYY-MM-DD):
 // users/{uid}/savingSnapshots/{date}
 const COL = 'savingSnapshots'
 
 export async function signIn() {
-  const { auth, A } = await fb()
+  const { auth, A } = fbReady || await fb()
   return A.signInWithPopup(auth, new A.GoogleAuthProvider())
 }
 export async function signOut() {
