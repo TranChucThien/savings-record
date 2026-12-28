@@ -50,10 +50,24 @@ function toast(msg) {
 // Thay đổi giữa 2 lần ghi nhận = tiết kiệm thêm (vốn tăng) + do giá (lãi/lỗ chưa chốt thay đổi)
 const flowBetween = (a, b) => ({ saved: b.capital - a.capital, market: b.gain - a.gain })
 
-const addMonths = (date, n) => {
+const birthYear = $('#birth-year')
+birthYear.max = new Date().getFullYear()
+const birthYearKey = () => 'sr-birth-year-' + (uid() || 'guest')
+birthYear.oninput = () => {
+  if (birthYear.value && birthYear.validity.valid) {
+    try { localStorage.setItem(birthYearKey(), birthYear.value) } catch {}
+  }
+  renderGoal()
+  renderAnalysis()
+}
+
+const forecastDate = (date, n) => {
   const [y, m] = date.split('-').map(Number)
   const d = new Date(y, m - 1 + Math.ceil(n), 1)
-  return `${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()}`
+  const year = d.getFullYear()
+  const age = year - birthYear.valueAsNumber
+  const label = birthYear.validity.valid && age >= 0 ? ` · ${age} tuổi` : ''
+  return `${String(d.getMonth() + 1).padStart(2, '0')}/${year}${label}`
 }
 const signed = (n) => (n >= 0 ? '+' : '−') + compact(Math.abs(n))
 const monthLabel = (date) => `T${+date.slice(5, 7)}/${date.slice(2, 4)}`
@@ -150,6 +164,8 @@ async function showApp() {
   $('#avatar').src = u?.photoURL || ''
   $('#avatar').title = u?.email || ''
   $('#btn-logout').textContent = u ? 'Đăng xuất' : 'Thoát'
+  birthYear.value = birthYear.defaultValue
+  try { birthYear.value = localStorage.getItem(birthYearKey()) || birthYear.defaultValue } catch {}
   $('#analysis-year').replaceChildren()
   $('#monthly-plan').value = ''
   $('#gold-price').value = ''
@@ -481,7 +497,7 @@ function renderGoal() {
   $('#goal-need').textContent = monthsLeft > 0 ? compact(left / Math.max(1, monthsLeft)) : 'Quá hạn'
   if (rate > 0) {
     const need = left / rate
-    $('#goal-eta').textContent = addMonths(last.date, need)
+    $('#goal-eta').textContent = forecastDate(last.date, need)
     const onTrack = need <= monthsLeft
     st.className = 'goal-status ' + (onTrack ? 'good' : 'behind')
     st.textContent = onTrack
@@ -1010,7 +1026,7 @@ function showMilestones(report) {
     $('#milestones').innerHTML = targets.map(({target, remaining, months}) => {
       const duration = [months >= 12 && Math.floor(months / 12) + ' năm', months % 12 && months % 12 + ' tháng'].filter(Boolean).join(' ')
       const eta = months === 0 ? 'Đã đạt' : months == null ? 'Cần mức tăng dương'
-        : months > 1200 ? 'Hơn 100 năm' : `Sau ${duration} · ${addMonths(report.end.date, months)}`
+        : months > 1200 ? 'Hơn 100 năm' : `Sau ${duration} · ${forecastDate(report.end.date, months)}`
       return `<div class="target-row">
         <div><b>${compact(target)}</b><span>${eta}</span></div>
         <progress max="${target}" value="${Math.max(0, report.closing.total)}"></progress>

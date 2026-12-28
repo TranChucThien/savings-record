@@ -226,12 +226,16 @@
           </section>
           <section class="card">
             <div class="card-head"><h3>Dự báo mốc tài sản</h3>
+              <label class="field">Năm sinh
+                <input id="birth-year" type="number" min="1900" inputmode="numeric" value="2003">
+              </label>
               <label class="field">Mức tăng tài sản mỗi tháng (₫)
                 <input id="monthly-plan" class="money" inputmode="numeric">
               </label>
             </div>
             <p class="hint" id="plan-basis"></p>
             <div id="milestones" aria-live="polite"></div>
+            <p class="hint">Tuổi hiển thị là tuổi bạn tròn trong năm đạt mốc. Trước sinh nhật, bạn sẽ ít hơn 1 tuổi.</p>
           </section>
           <section class="card">
             <div class="card-head"><h3>Mức sống theo tháng</h3>
@@ -407,6 +411,6 @@
     </div>
   </template>
 
-  <script type="module" src="js/app.js?v=4"></script>
+  <script type="module" src="js/app.js?v=5"></script>
 </body>
 </html>
