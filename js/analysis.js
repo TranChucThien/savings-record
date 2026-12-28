@@ -16,12 +16,22 @@ export function computeTotals(s) {
 
 export const periodOf = s => s.flow?.month || s.date.slice(0, 7)
 
-export function milestones(total, monthlySaving, goal) {
+export const monthsBetween = (d1, d2) => {
+  const [y1, m1, a1] = d1.split('-').map(Number), [y2, m2, a2] = d2.split('-').map(Number)
+  return (y2 - y1) * 12 + (m2 - m1) + (a2 - a1) / 30
+}
+
+export function monthlyGrowth(first, last) {
+  const span = monthsBetween(first.date, last.date)
+  return span >= 0.5 ? (computeTotals(last).total - computeTotals(first).total) / span : null
+}
+
+export function milestones(total, growth, goal) {
   const targets = new Set([300e6, 500e6, 1e9, 2e9])
   if (goal > 0) targets.add(goal)
   return [...targets].sort((a,b) => a-b).map(target => {
     const remaining = Math.max(0, target - total)
-    const months = !remaining ? 0 : monthlySaving > 0 ? Math.ceil(remaining / monthlySaving) : null
+    const months = !remaining ? 0 : growth > 0 ? Math.ceil(remaining / growth) : null
     return { target, remaining, months }
   })
 }
@@ -65,9 +75,8 @@ export function annualReport(snaps, year) {
   const notes = rows.flatMap(r => r.notes.filter(n => n.unusual).map(n => ({ ...n, month: r.month })))
   notes.sort((a,b) => b.amount - a.amount)
   const saved = aggregate(complete, 'saved')
-  const average = complete.length ? saved / complete.length : null
   return {
-    start, end, rows, closing, average, goldBought, hasBaseline: start !== end,
+    start, end, rows, closing, goldBought, hasBaseline: start !== end,
     growth: closing.total - opening.total, market: closing.gain - opening.gain,
     income: aggregate(incomes, 'income'), spent: aggregate(complete, 'spent'), saved,
     incomeMonths: incomes.length, completeMonths: complete.length,

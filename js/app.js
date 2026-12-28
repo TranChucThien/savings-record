@@ -5,7 +5,7 @@ import {
 import { sampleSnapshots } from './sample.js'
 
 import { interval, monthly } from './flow.js?v=3'
-import { sum, computeTotals, annualReport, goldPosition, milestones, periodOf } from './analysis.js?v=3'
+import { sum, computeTotals, annualReport, goldPosition, milestones, periodOf, monthsBetween, monthlyGrowth } from './analysis.js?v=4'
 
 const $ = (s, el = document) => el.querySelector(s)
 const $$ = (s, el = document) => [...el.querySelectorAll(s)]
@@ -50,10 +50,6 @@ function toast(msg) {
 // Thay đổi giữa 2 lần ghi nhận = tiết kiệm thêm (vốn tăng) + do giá (lãi/lỗ chưa chốt thay đổi)
 const flowBetween = (a, b) => ({ saved: b.capital - a.capital, market: b.gain - a.gain })
 
-const monthsBetween = (d1, d2) => {
-  const [y1, m1, a1] = d1.split('-').map(Number), [y2, m2, a2] = d2.split('-').map(Number)
-  return (y2 - y1) * 12 + (m2 - m1) + (a2 - a1) / 30
-}
 const addMonths = (date, n) => {
   const [y, m] = date.split('-').map(Number)
   const d = new Date(y, m - 1 + Math.ceil(n), 1)
@@ -472,8 +468,7 @@ function renderGoal() {
 
   // Số tháng còn lại tính từ lần ghi nhận gần nhất đến cuối tháng hạn chót
   const monthsLeft = monthsBetween(last.date, `${gy}-${String(gm).padStart(2, '0')}-30`)
-  const first = snaps[0], span = monthsBetween(first.date, last.date)
-  const rate = span >= 0.5 ? (now - computeTotals(first).total) / span : 0
+  const rate = monthlyGrowth(snaps[0], last)
   const st = $('#goal-status')
 
   if (!left) {
@@ -1003,18 +998,19 @@ function amountControl(input, update) {
 
 function showMilestones(report) {
   const input = $('#monthly-plan')
-  const average = report.average
-  input.placeholder = average == null ? 'Nhập mức dự kiến' : vnd(average)
+  const first = state.snaps[0]
+  const average = monthlyGrowth(first, report.end)
+  input.placeholder = average == null ? 'Nhập mức tăng' : vnd(average)
   $('#plan-basis').textContent = `Tài sản ${vnd(report.closing.total)} ngày ${fmtDate(report.end.date)}. ` +
-    (average == null ? 'Chưa có mức tiết kiệm trung bình. ' :
-      `Trung bình ${report.completeMonths} tháng đủ dữ liệu là ${vnd(average)}/tháng. Xóa ô để dùng mức này. `) +
-    'Giả sử giá tài sản giữ nguyên và số tiền tiết kiệm mỗi tháng không đổi.'
+    (average == null ? 'Cần hai mốc cách nhau ít nhất nửa tháng để dự báo tự động.' :
+      `Từ ${fmtDate(first.date)}, tài sản thay đổi trung bình ${vnd(average)}/tháng, gồm cả biến động giá. Xóa ô để dùng mức này.`)
   function update() {
     const amount = input.value ? parseMoney(input.value) : average
     const targets = milestones(report.closing.total, amount, state.settings.goal?.amount)
     $('#milestones').innerHTML = targets.map(({target, remaining, months}) => {
-      const eta = months === 0 ? 'Đã đạt' : months == null ? 'Cần mức tiết kiệm dương'
-        : months > 1200 ? 'Hơn 100 năm' : `${months} tháng · ${addMonths(report.end.date, months)}`
+      const duration = [months >= 12 && Math.floor(months / 12) + ' năm', months % 12 && months % 12 + ' tháng'].filter(Boolean).join(' ')
+      const eta = months === 0 ? 'Đã đạt' : months == null ? 'Cần mức tăng dương'
+        : months > 1200 ? 'Hơn 100 năm' : `Sau ${duration} · ${addMonths(report.end.date, months)}`
       return `<div class="target-row">
         <div><b>${compact(target)}</b><span>${eta}</span></div>
         <progress max="${target}" value="${Math.max(0, report.closing.total)}"></progress>

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { annualReport, goldPosition, milestones } from '../js/analysis.js'
+import { annualReport, goldPosition, milestones, monthlyGrowth } from '../js/analysis.js'
 
 const m = 1e6
 const opening = { date: '2023-12-31', cash: [{amount:50*m}], gold:[{name:'A',chi:2,cost:10*m,price:11*m}] }
@@ -13,7 +13,7 @@ const dec = { ...feb, date:'2025-01-01', cash:[{amount:60*m}],
 const report = annualReport([opening,feb,dec], '2024')
 assert.equal(report.saved,23*m)
 assert.equal(report.spent,57*m)
-assert.equal(report.average,11.5*m)
+
 assert.equal(report.goldBought,13*m)
 assert.equal(report.market,-5*m)
 assert.equal(report.growth,18*m)
@@ -33,8 +33,15 @@ const partial = {date:'2025-02-28',flow:{notes:Array.from({length:12},(_,i)=>({u
 const next = annualReport([opening,feb,dec,partial], '2025')
 assert.equal(next.start,dec)
 assert.equal(next.completeMonths,0)
-assert.equal(next.average,null)
+
 assert.equal(next.topNotes.length,10)
 assert.equal(next.topNotes[0].amount,12)
 assert.equal(next.topNotes.at(-1).amount,3)
 assert.equal(annualReport([opening,{...feb,flow:{incomes:[{amount:1}]}}],'2024').rows[0].regular,null)
+
+const base = {date:'2026-09-02',cash:[{amount:200*m}]}
+const latest = {date:'2026-12-02',cash:[{amount:230*m}]}
+assert.equal(monthlyGrowth(base,latest),10*m)
+assert.equal(milestones(230*m, monthlyGrowth(base,latest))[0].months,7)
+assert.equal(monthlyGrowth(base,base),null)
+assert.equal(monthlyGrowth(base,{...latest,cash:[]}) < 0,true)

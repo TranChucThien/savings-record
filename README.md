@@ -29,7 +29,7 @@ Web app ghi lại tài sản theo thời gian: **ngân hàng**, **vàng** (số 
 ## Phân tích
 
 - Chọn năm theo tháng dòng tiền, mặc định theo ngày ghi nhận. Tổng kết ghi rõ số tháng có dữ liệu và mốc đầu, cuối kỳ. Nếu không có mốc trước năm đó, lần ghi đầu tiên làm số dư đầu kỳ. Thay đổi lãi/lỗ là chênh lệch lãi/lỗ chưa chốt giữa hai mốc.
-- Dự báo lấy tài sản cuối kỳ và mức tiết kiệm trung bình của các tháng đủ dữ liệu trong năm. Có thể nhập mức khác để thử các mốc 300 triệu, 500 triệu, 1 tỷ, 2 tỷ và mục tiêu cá nhân. Giả định giá tài sản giữ nguyên.
+- Dự báo lấy mức tăng tổng tài sản trung bình từ lần ghi đầu tiên đến cuối kỳ đã chọn, bao gồm biến động giá. Không cần nhập thu nhập. Có thể nhập mức khác để thử các mốc 300 triệu, 500 triệu, 1 tỷ, 2 tỷ và mục tiêu cá nhân. Thời gian được làm tròn lên theo tháng, giả định mức tăng duy trì đều.
 - Chi thường xuyên bằng tổng chi trừ các khoản ngoài kế hoạch đã ghi chú. Trung bình ngày chia cho số ngày của tháng. Chọn tháng để xem chi tiết.
 - Vàng dùng giá ghi nhận cuối kỳ. Giá thử áp dụng cho toàn bộ số chỉ và không ghi vào lịch sử. Nếu thiếu giá vốn, ứng dụng dùng giá tại lần ghi như trên Tổng quan.
 - Chạy kiểm thử bằng `node --experimental-default-type=module tests/analysis.mjs`.
