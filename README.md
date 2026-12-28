@@ -18,10 +18,18 @@ Web app ghi lại tài sản theo thời gian: **ngân hàng**, **vàng** (số 
   - Lưu ý: bán vàng/cổ phiếu có lãi rồi chuyển về ngân hàng thì phần lãi đó được tính là "tiết kiệm thêm" ở tháng bán.
 - **Mục tiêu**: số tiền + hạn (tháng) → tiến độ, còn thiếu, cần mỗi tháng, dự kiến đạt theo tốc độ tăng TB.
 
+## Dòng tiền
+
+- Lần đầu ghi số dư làm mốc. Từ lần sau, nhập các khoản thu kể từ mốc gần nhất, cập nhật số dư và số lượng tài sản. Nhập 0 nếu không có thu nhập. Để trống khi chưa biết.
+- Nếu chốt sổ vào đầu tháng sau, chọn lại **Tháng tính dòng tiền**. Mỗi lần ghi chỉ thuộc một tháng. Nhiều lần ghi trong cùng tháng được cộng lại. Để tránh thiếu số liệu, nhập thu nhập cho từng lần ghi. Dữ liệu cũ chưa có dòng tiền chỉ dùng làm mốc số dư.
+- Khi số chỉ tăng, nhập tổng tiền mua thêm cho từng loại vàng. Nếu bỏ trống, ứng dụng ước tính theo giá hiện tại. Cổ phiếu mua thêm cũng dùng giá hiện tại. Giữ tên loại vàng và mã cổ phiếu nhất quán giữa các lần ghi, mỗi loại một dòng. Hệ thống chỉ thấy thay đổi số lượng ròng, nên ghi riêng từng lần nếu vừa mua vừa bán cùng loại.
+- Tiết kiệm = thay đổi số dư ngân hàng + tiền mua tài sản + tiền cho vay − tiền bán tài sản và thu hồi gốc. Chi tiêu = thu nhập − tiết kiệm. Ghi chú không trừ thêm tiền. Mở chi tiết tháng để sửa hoặc thêm ghi chú vào lần ghi đã lưu.
+- Kiểm tra phép tính bằng `node --experimental-default-type=module tests/flow.mjs`.
+
 ## Cấu trúc
 
 ```
-index.html              # Giao diện (3 tab: Tổng quan / Ghi nhận / Lịch sử)
+index.html              # Giao diện (4 tab: Tổng quan / Ghi nhận / Dòng tiền / Lịch sử)
 css/style.css           # Style, tự đổi sáng/tối
 js/firebase-config.js   # Thông tin kết nối Firebase
 js/db.js                # Auth + đọc/ghi Firestore

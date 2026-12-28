@@ -4,6 +4,8 @@ import {
 } from './db.js'
 import { sampleSnapshots } from './sample.js'
 
+import { interval, monthly } from './flow.js'
+
 const $ = (s, el = document) => el.querySelector(s)
 const $$ = (s, el = document) => [...el.querySelectorAll(s)]
 
@@ -175,12 +177,14 @@ async function reload() {
   renderOverview()
   renderHistory()
   renderReminder()
+  if ($('#tab-flow').classList.contains('active')) renderFlow()
 }
 
 // ---------- Tabs ----------
 function goto(tab) {
   $$('.tab').forEach((b) => b.classList.toggle('active', b.dataset.tab === tab))
   $$('.page').forEach((p) => p.classList.toggle('active', p.id === 'tab-' + tab))
+  if (tab === 'flow') renderFlow()
   if (tab === 'overview') renderCharts()
   window.scrollTo({ top: 0 })
 }
@@ -339,6 +343,7 @@ function baseOptions() {
 }
 
 function renderCharts() {
+  if ($('#tab-flow').classList.contains('active')) return renderFlow()
   if (!$('#tab-overview').classList.contains('active') || !state.snaps.length) return
   if (!window.Chart) return
   Chart.defaults.font.family = 'Be Vietnam Pro'
@@ -559,12 +564,10 @@ function addRow(kind, data = {}) {
     $('.qty', node).value = qty ?? ''
     $('.price', node).value = fmtMoneyInput(data.price)
     $('.cost', node).value = fmtMoneyInput(cost)
-    // Mốc để tính lại giá vốn TB khi số lượng thay đổi
-    node.dataset.baseQty = qty || 0
-    node.dataset.baseCost = cost
   }
   $('.del', node).onclick = () => { node.remove(); updateSums() }
   $('#rows-' + kind).appendChild(node)
+  if (kind === 'gold') autoCost(node, true)
   return node
 }
 
@@ -573,29 +576,54 @@ $('#entry-form').addEventListener('input', (e) => {
   const el = e.target
   if (el.classList.contains('money')) {
     const fromEnd = el.value.length - el.selectionStart
-    el.value = fmtMoneyInput(parseMoney(el.value))
+    el.value = el.closest('#income') && /^0+$/.test(el.value) ? '0' : fmtMoneyInput(parseMoney(el.value))
     const pos = Math.max(0, el.value.length - fromEnd)
     el.setSelectionRange(pos, pos)
   }
-  if (el.id === 'f-date') checkDate()
+  if (el.id === 'f-date') {
+    checkDate()
+    $('#period').value = el.value.slice(0, 7)
+    for (const r of $$('#rows-gold .row, #rows-stocks .row')) autoCost(r)
+  }
   const row = el.closest('.row-gold, .row-stocks')
   if (row) {
     if (el.classList.contains('cost')) row.dataset.manualCost = el.value ? '1' : ''
-    else if (el.classList.contains('qty') || el.classList.contains('price')) autoCost(row)
+    else if (el.matches('.qty,.price,.paid,.name')) {
+      if (el.matches('.paid')) row.dataset.manualCost = ''
+      autoCost(row)
+    }
   }
   updateSums()
 })
 
-// Giá vốn TB mới = (SL cũ × vốn cũ + SL mua thêm × giá hiện tại) / SL mới. Bán bớt → giữ nguyên giá vốn.
-function autoCost(row) {
-  if (row.dataset.manualCost) return
-  const q = Number($('.qty', row).value) || 0
+function previousRecord() {
+  const date = $('#f-date').value
+  return state.snaps.filter(s => s.date < date && s.date !== state.editing).at(-1)
+}
+
+function autoCost(row, initialize = false) {
+  const gold = row.classList.contains('row-gold')
+  const previous = previousRecord()
+  const name = $('.name', row).value.trim()
+  const base = gold ? previous?.gold?.find(r => r.name === name)
+    : previous?.stocks?.find(r => r.symbol === name.toUpperCase())
+  const qty = Number($('.qty', row).value)
+  const oldQty = (gold ? base?.chi : base?.qty) || 0
   const price = parseMoney($('.price', row).value)
-  const bq = Number(row.dataset.baseQty) || 0
-  const bc = Number(row.dataset.baseCost) || 0
-  let cost = bc
-  if (!bq) cost = price
-  else if (q > bq) cost = Math.round((bq * bc + (q - bq) * price) / q)
+  const paid = $('.paid', row)
+  if (paid) {
+    paid.disabled = !previous || qty <= oldQty
+    paid.closest('label').classList.toggle('hidden', paid.disabled)
+    paid.dataset.estimate = Math.round((qty - oldQty) * price)
+    paid.placeholder = fmtMoneyInput(+paid.dataset.estimate) || 'Theo giá hiện tại'
+    $('.cost', row).readOnly = !paid.disabled && !!paid.value
+  }
+  if (initialize || row.dataset.manualCost) return
+  let cost = base?.cost || base?.price || price
+  if (qty > oldQty) {
+    const amount = (paid && !paid.disabled && parseMoney(paid.value)) || (qty - oldQty) * price
+    cost = Math.round((oldQty * cost + amount) / qty)
+  }
   $('.cost', row).value = fmtMoneyInput(cost)
 }
 
@@ -603,7 +631,9 @@ $$('[data-add]').forEach((b) => (b.onclick = () => $('input', addRow(b.dataset.a
 
 function priceCost(r) {
   const price = parseMoney($('.price', r).value)
-  return { price, cost: parseMoney($('.cost', r).value) || price }
+  const input = $('.paid', r)
+  const paid = input && !input.disabled ? parseMoney(input.value) || Number(input.dataset.estimate) : 0
+  return { ...(paid ? { paid } : {}), price, cost: parseMoney($('.cost', r).value) || price }
 }
 
 function readForm() {
@@ -618,6 +648,16 @@ function readForm() {
     stocks: rows('stocks').map((r) => ({ symbol: $('.name', r).value.trim().toUpperCase(), qty: Number($('.qty', r).value) || 0, ...priceCost(r) }))
       .filter((r) => r.symbol || r.qty),
   }
+  const incomes = $$('#income .row').filter(r => $('.amount', r).value !== '').map(r => ({
+    name: $('.name', r).value.trim(), amount: parseMoney($('.amount', r).value),
+  }))
+  const notes = $$('#expenses .row').map(r => ({
+    date: $('input[type=date]', r).value, text: $('.description', r).value.trim(),
+    amount: parseMoney($('.amount', r).value), unusual: $('input[type=checkbox]', r).checked,
+  })).filter(n => n.text || n.amount)
+  const returned = parseMoney($('#returned').value), lent = parseMoney($('#lent').value)
+  if (incomes.length || notes.length || returned || lent)
+    s.flow = { month: $('#period').value || s.date.slice(0, 7), incomes, notes, returned, lent }
   s.totals = computeTotals(s)
   return s
 }
@@ -633,7 +673,9 @@ function updateSums() {
         : ''
     })
   }
-  const t = readForm().totals
+  const record = readForm()
+  const t = record.totals
+  previewFlow(record)
   for (const c of CATS) $('#sum-' + c.key).textContent = t[c.key] ? vnd(t[c.key]) : ''
   $('#sum-total').textContent = vnd(t.total)
 }
@@ -647,6 +689,13 @@ function checkDate() {
 function fillForm(snap, date) {
   for (const k of ['cash', 'gold', 'stocks']) $('#rows-' + k).innerHTML = ''
   $('#f-date').value = date
+  const flow = state.editing ? snap?.flow : null
+  $('#period').value = flow?.month || date.slice(0, 7)
+  $('#income').replaceChildren()
+  $('#expenses').replaceChildren()
+  for (const source of flow?.incomes?.length ? flow.incomes : [{}]) addIncome(source)
+  for (const note of flow?.notes || []) addExpense(note)
+  for (const key of ['returned', 'lent']) $('#' + key).value = fmtMoneyInput(flow?.[key])
   $('#f-note').value = state.editing ? snap?.note || '' : ''
   if (snap) {
     ;(snap.cash || []).forEach((r) => addRow('cash', r))
@@ -656,6 +705,10 @@ function fillForm(snap, date) {
   if (!$('#rows-cash').children.length) { addRow('cash', { name: 'Ngân hàng' }) }
   if (!$('#rows-gold').children.length) addRow('gold', { name: 'SJC' })
   if (!$('#rows-stocks').children.length) addRow('stocks')
+  for (const [i, row] of $$('#rows-gold .row').entries()) {
+    if (state.editing) $('.paid', row).value = fmtMoneyInput(snap?.gold?.[i]?.paid)
+    autoCost(row, true)
+  }
   $('#entry-title').textContent = state.editing ? `Sửa ghi nhận ${fmtDate(state.editing)}` : 'Ghi nhận mới'
   checkDate()
   updateSums()
@@ -671,7 +724,9 @@ $('#entry-form').onsubmit = async (e) => {
   e.preventDefault()
   const s = readForm()
   if (!s.date) return toast('Chọn ngày ghi nhận')
-  if (!s.totals.total) return toast('Chưa nhập số liệu nào')
+  if (!s.totals.total && !s.flow) return toast('Chưa nhập số liệu nào')
+  if (s.date !== state.editing && state.snaps.some(r => r.date === s.date) &&
+      !confirm('Ghi đè toàn bộ số dư, thu nhập và ghi chú đã lưu của ngày này?')) return
   const btn = $('#btn-save')
   btn.disabled = true
   try {
@@ -772,6 +827,157 @@ $$('.f-import').forEach((input) => (input.onchange = async (e) => {
 }))
 
 $('#btn-sample').onclick = () => importSnapshots(sampleSnapshots(), false)
+
+// ---------- Dòng tiền ----------
+function addIncome(source = {}) {
+  const row = $('#tpl-cash').content.firstElementChild.cloneNode(true)
+  $('.name', row).placeholder = 'Nguồn thu (lương, thưởng…)'
+  $('.name', row).value = source.name || ''
+  $('.amount', row).value = source.amount === 0 ? '0' : fmtMoneyInput(source.amount)
+  $('.del', row).onclick = () => { row.remove(); updateSums() }
+  $('#income').append(row)
+  return row
+}
+
+function addExpense(note = {}) {
+  const row = document.createElement('div')
+  row.className = 'row expense'
+  row.innerHTML = `<input type="date" aria-label="Ngày chi">
+    <input class="description" placeholder="Nội dung khoản chi">
+    <input class="money amount" inputmode="numeric" placeholder="Số tiền">
+    <label><input type="checkbox"> Bất thường</label>
+    <button type="button" class="icon-btn del" title="Xoá ghi chú">×</button>`
+  $('input[type=date]', row).value = note.date || $('#f-date').value
+  $('.description', row).value = note.text || ''
+  $('.amount', row).value = fmtMoneyInput(note.amount)
+  $('input[type=checkbox]', row).checked = !!note.unusual
+  $('.del', row).onclick = () => { row.remove(); updateSums() }
+  $('#expenses').append(row)
+  return row
+}
+$('#add-income').onclick = () => $('.name', addIncome()).focus()
+$('#add-expense').onclick = () => $('.description', addExpense()).focus()
+
+const moneyOrBlank = n => n == null ? '—' : vnd(n)
+const rate = r => r.income && r.saved != null ? 100 * r.saved / r.income : null
+const percent = n => n == null ? '—' : n.toLocaleString('vi-VN', { maximumFractionDigits: 1 }) + '%'
+function metrics(r) {
+  return '<div class="metrics">' + [
+    ['Thu nhập', moneyOrBlank(r.income)], ['Chi tiêu', moneyOrBlank(r.spent)],
+    ['Tiết kiệm', moneyOrBlank(r.saved)], ['Tỷ lệ tiết kiệm', percent(rate(r))],
+  ].map(([label, value]) => `<div class="label">${label}<strong>${value}</strong></div>`).join('') + '</div>'
+}
+function breakdown(r) {
+  const noted = sum(r.notes, n => n.amount)
+  const unusual = sum(r.notes, n => n.unusual ? n.amount : 0)
+  let text = 'Đã ghi chú ' + vnd(noted) + ' · Bất thường ' + vnd(unusual)
+  if (r.spent != null) text += r.spent < 0 ? ' · Chi tiêu âm, hãy kiểm tra số dư và nguồn thu.'
+    : noted > r.spent ? ' · Tổng ghi chú vượt chi tiêu.'
+    : ' · Chưa ghi chú ' + vnd(r.spent - noted)
+  return text
+}
+
+function previewFlow(s) {
+  const previous = previousRecord()
+  const r = interval(previous, s)
+  $('#opening').textContent = previous
+    ? `Số dư ngày ${fmtDate(previous.date)} · ${vnd(r.opening)}`
+    : 'Cần số dư của lần ghi trước để tính chi tiêu và tiết kiệm.'
+  $('#sum-income').textContent = moneyOrBlank(r.income)
+  const warning = r.sold && !s.flow?.returned ? '<p class="warn">Số lượng tài sản giảm. Nhập tiền bán bên trên để tính chi tiêu.</p>' : ''
+  $('#preview').innerHTML = metrics(r) + warning +
+    `<p class="hint">Mua tài sản ${vnd(r.bought)} · Vốn vàng ${vnd(s.totals.goldCost)} · Lãi/lỗ vàng ${vnd(s.totals.gold - s.totals.goldCost)}</p>
+     <p class="hint">${breakdown(r)}</p>`
+}
+
+let savingMode = 'monthly'
+const flowCharts = []
+$('#flow-range').onchange = renderFlow
+function renderFlow() {
+  for (const chart of flowCharts.splice(0)) chart.destroy()
+  $('#flow-charts').replaceChildren()
+  const range = Number($('#flow-range').value)
+  const all = monthly(state.snaps)
+  const last = state.snaps.at(-1)?.flow?.month || state.snaps.at(-1)?.date.slice(0, 7)
+  const within = month => !range || monthsBetween(month + '-01', last + '-01') < range
+  const rows = all.filter(r => within(r.month))
+  const complete = rows.filter(r => r.spent != null)
+  const total = key => complete.length ? sum(complete, r => r[key]) : null
+  $('#flow-summary').innerHTML = metrics({ income: total('income'), spent: total('spent'), saved: total('saved') })
+  $('#flow-info').textContent = rows.length
+    ? `Tổng của ${complete.length}/${rows.length} tháng đủ dữ liệu. Dấu — nghĩa là thiếu số dư trước, thu nhập hoặc tiền bán.`
+    : 'Nhập thu nhập trong Ghi nhận để xem dòng tiền. Có thể bổ sung cho ngày cũ từ Lịch sử.'
+  $('#flow-details').innerHTML = [...rows].reverse().map(r => `
+    <details><summary>${escapeHtml(monthLabel(r.month))} · Chi ${moneyOrBlank(r.spent)} · ${r.notes.length} ghi chú</summary>
+    <p>${breakdown(r)}</p>${metrics(r)}
+    ${r.records.map(s => `<p><button class="btn btn-ghost btn-sm" data-record="${s.date}">Sửa ${fmtDate(s.date)}</button>
+      ${(s.flow.incomes || []).map(i => escapeHtml(i.name || 'Thu nhập') + ' ' + vnd(i.amount)).join(' · ')}</p>
+      ${(s.flow.notes || []).map(n => `<p>${n.date ? escapeHtml(fmtDate(n.date)) : ''} · ${escapeHtml(n.text)} · ${vnd(n.amount)} ${n.unusual ? '(Bất thường)' : ''}</p>`).join('')}`).join('')}
+    </details>`).join('') || '<p class="muted">Chưa có dòng tiền.</p>'
+  $$('[data-record]').forEach(b => b.onclick = () => {
+    state.editing = b.dataset.record
+    fillForm(state.snaps.find(s => s.date === state.editing), state.editing)
+    goto('entry')
+  })
+  if (!window.Chart) {
+    $('#flow-info').textContent += ' Không tải được thư viện biểu đồ.'
+    return
+  }
+  const series = (label, data, color) => ({ label, data, backgroundColor: color, borderColor: color, borderRadius: 5, maxBarThickness: 58 })
+  function plot(title, labels, datasets, { line, stacked, saving } = {}) {
+    const card = document.createElement('div')
+    card.className = 'card'
+    card.innerHTML = `<div class="card-head"><h3>${title}</h3></div><div class="chart-box"><canvas></canvas></div>`
+    $('#flow-charts').append(card)
+    if (saving) {
+      const select = document.createElement('select')
+      select.setAttribute('aria-label', 'Cách xem tiết kiệm')
+      select.innerHTML = '<option value="monthly">Theo tháng</option><option value="sum">Lũy kế trong kỳ</option><option value="rate">Tỷ lệ %</option>'
+      select.value = savingMode
+      select.onchange = () => { savingMode = select.value; renderFlow() }
+      $('.card-head', card).append(select)
+    }
+    const options = baseOptions()
+    const format = saving && savingMode === 'rate' ? percent : vnd
+    if (format === percent) options.scales.y.ticks.callback = percent
+    options.scales.y.beginAtZero = true
+    if (stacked) options.scales.x.stacked = options.scales.y.stacked = true
+    options.plugins.legend = { display: datasets.length > 1, labels: { color: cssVar('--text-2'), usePointStyle: true } }
+    options.plugins.tooltip.callbacks = { label: c => c.dataset.label + ' · ' + format(c.parsed.y) }
+    if (!line) options.onClick = (_, hits) => {
+      if (!hits.length) return
+      const item = $$('#flow-details details').reverse()[hits[0].index]
+      item.open = true
+      item.scrollIntoView({ block: 'center', behavior: 'smooth' })
+    }
+    flowCharts.push(new Chart($('canvas', card), { type: line ? 'line' : 'bar', data: { labels, datasets }, options }))
+  }
+  if (rows.length) {
+    const labels = rows.map(r => monthLabel(r.month))
+    const sources = rows.map(r => r.records.flatMap(s => s.flow.incomes || []))
+    const sourceName = item => item.name || 'Thu nhập khác'
+    const names = [...new Set(sources.flat().map(sourceName))]
+    const greens = ['#148564', '#55be96', '#66a6be', '#879c46', '#8772ca']
+    plot('Thu nhập', labels, names.map((name, i) => series(name, sources.map((items, index) =>
+      rows[index].income == null ? null : sum(items, item => sourceName(item) === name ? item.amount : 0)
+    ), greens[i % greens.length])), { stacked: true })
+    const extra = rows.map(r => r.spent == null ? null : Math.min(Math.max(0, r.spent), sum(r.notes, n => n.unusual ? n.amount : 0)))
+    plot('Chi tiêu', labels, [
+      series('Thông thường', rows.map((r,i) => r.spent == null ? null : r.spent - extra[i]), '#f6a295'),
+      series('Bất thường', extra, '#db5053'),
+    ], { stacked: true })
+    let running = 0
+    const values = rows.map(r => r.saved == null ? null : savingMode === 'rate' ? rate(r)
+      : savingMode === 'sum' ? (running += r.saved) : r.saved)
+    plot('Tiết kiệm', labels, [series('Tiết kiệm', values, values.map(v => v < 0 ? '#db5053' : '#4386df'))], { saving: true })
+  }
+  const gold = state.snaps.filter(s => within(s.date.slice(0, 7)))
+  const totals = gold.map(computeTotals)
+  if (totals.some(t => t.goldCost || t.gold)) plot('Vàng đang nắm giữ', gold.map(s => fmtDate(s.date)), [
+    series('Vốn', totals.map(t => t.goldCost), '#4386df'),
+    series('Giá thị trường', totals.map(t => t.gold), '#d99b22'),
+  ], { line: true })
+}
 
 // ---------- Khởi động ----------
 if (isGuest()) {

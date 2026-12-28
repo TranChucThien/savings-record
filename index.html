@@ -45,6 +45,7 @@
       <nav class="tabs" role="tablist">
         <button class="tab active" data-tab="overview">Tổng quan</button>
         <button class="tab" data-tab="entry">Ghi nhận</button>
+        <button class="tab" data-tab="flow">Dòng tiền</button>
         <button class="tab" data-tab="history">Lịch sử</button>
       </nav>
       <div class="user">
@@ -211,6 +212,19 @@
         </div>
       </section>
 
+      <section id="tab-flow" class="page">
+        <div class="card">
+          <div class="card-head"><h2>Dòng tiền</h2>
+            <select id="flow-range" aria-label="Khoảng thời gian"><option value="6">6 tháng</option><option value="12" selected>12 tháng</option><option value="0">Tất cả</option></select>
+            <button class="btn btn-primary btn-sm" data-goto="entry">Ghi nhận</button>
+          </div>
+          <div id="flow-summary" class="metrics"></div>
+          <p class="hint" id="flow-info"></p>
+        </div>
+        <div id="flow-charts"></div>
+        <div class="card"><h3>Chi tiết từng tháng</h3><div id="flow-details"></div></div>
+      </section>
+
       <!-- Entry -->
       <section id="tab-entry" class="page">
         <form id="entry-form" class="card form" autocomplete="off">
@@ -227,6 +241,15 @@
           <p id="date-warn" class="warn hidden">Ngày này đã có dữ liệu — lưu sẽ ghi đè bản cũ.</p>
 
           <fieldset class="group">
+            <legend>Thu nhập <span class="group-total" id="sum-income"></span></legend>
+            <label class="field date-field">Tháng tính dòng tiền<input type="month" id="period"></label>
+            <p class="hint" id="opening"></p>
+            <div class="rows" id="income"></div>
+            <button type="button" class="btn btn-ghost btn-sm" id="add-income">+ Thêm nguồn thu</button>
+            <p class="hint">Nhập thu nhập từ lần ghi trước. Nhập 0 nếu không có thu nhập, để trống nếu chưa biết. Nếu chốt tháng trước vào đầu tháng này, hãy chọn lại tháng.</p>
+          </fieldset>
+
+          <fieldset class="group">
             <legend><span class="swatch s1"></span>Ngân hàng <span class="group-total" id="sum-cash"></span></legend>
             <div class="rows" id="rows-cash"></div>
             <button type="button" class="btn btn-ghost btn-sm" data-add="cash">+ Thêm tài khoản</button>
@@ -237,7 +260,7 @@
             <div class="row row-gold row-head"><span>Loại</span><span>Số chỉ</span><span>Giá hiện tại / chỉ</span><span>Giá vốn TB / chỉ</span><span>Giá trị</span><span></span></div>
             <div class="rows" id="rows-gold"></div>
             <button type="button" class="btn btn-ghost btn-sm" data-add="gold">+ Thêm loại vàng</button>
-            <p class="hint">Giá tính theo <b>1 chỉ</b> (1 lượng = 10 chỉ). Nên dùng giá <b>mua vào</b> để phản ánh giá trị bán được.<br><b>Giá vốn TB</b> tự tính lại khi bạn tăng số chỉ (coi như mua thêm ở giá hiện tại) — sửa tay nếu giá mua thực tế khác.</p>
+            <p class="hint">Giá tính theo <b>1 chỉ</b> (1 lượng = 10 chỉ). Nên dùng giá <b>mua vào</b> để phản ánh giá trị bán được.<br><b>Giá vốn TB</b> tự tính lại khi bạn tăng số chỉ (coi như mua thêm ở giá hiện tại). Nhập tổng tiền thực trả để tính đúng giá vốn và chi tiêu.</p>
           </fieldset>
 
           <fieldset class="group">
@@ -248,8 +271,19 @@
             <p class="hint">Giá vốn TB tự tính lại khi tăng số lượng. Tách được phần <b>tiết kiệm thêm</b> và phần <b>lãi/lỗ do giá</b>.</p>
           </fieldset>
 
+          <fieldset class="group">
+            <legend>Ghi chú chi tiêu</legend>
+            <div class="rows" id="expenses"></div>
+            <button type="button" id="add-expense" class="btn btn-ghost btn-sm">+ Thêm ghi chú</button>
+            <p class="hint">Ghi chú chỉ giải thích khoản đã chi, không trừ tiền lần nữa.</p>
+          </fieldset>
+          <details class="adjust"><summary>Bán tài sản, cho vay hoặc nhận lại tiền</summary>
+            <label class="field">Tiền thu từ bán vàng, cổ phiếu hoặc thu hồi nợ gốc<input class="money" id="returned" inputmode="numeric" placeholder="0"></label>
+            <label class="field">Tiền cho vay hoặc chuyển ra ngoài không tính là chi tiêu<input class="money" id="lent" inputmode="numeric" placeholder="0"></label>
+          </details>
+          <div id="preview" aria-live="polite"></div>
           <label class="field">
-            <span>Ghi chú</span>
+            <span>Ghi chú chung</span>
             <input type="text" id="f-note" placeholder="VD: nhận lương, mua thêm 1 chỉ…" />
           </label>
 
@@ -315,6 +349,7 @@
       <input class="qty chi" type="number" step="any" min="0" placeholder="Số chỉ" />
       <input class="money price" inputmode="numeric" placeholder="Giá / chỉ" />
       <input class="money cost" inputmode="numeric" placeholder="Giá vốn / chỉ" />
+      <label class="purchase field">Tiền mua thêm (₫)<input class="money paid" inputmode="numeric" placeholder="Theo giá hiện tại"></label>
       <span class="row-val"></span>
       <button type="button" class="icon-btn del" title="Xoá">×</button>
     </div>
