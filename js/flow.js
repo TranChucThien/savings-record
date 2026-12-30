@@ -60,3 +60,14 @@ export function monthly(snaps) {
   })
   return [...months.values()].sort((a,b) => a.month.localeCompare(b.month))
 }
+
+// A dated point uses the immediately preceding balance, even outside the filter.
+export function recordFlows(snaps, first, last) {
+  return snaps.flatMap((s, i) => {
+    if (!s.flow) return []
+    const month = s.flow.month || s.date.slice(0, 7)
+    if (month < first || month > last) return []
+    const part = interval(snaps[i-1], s)
+    return [{ ...part, date:s.date, month, records:[s], missingPurchase:!!i && part.bought == null }]
+  })
+}

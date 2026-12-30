@@ -4,7 +4,7 @@ import {
 } from './db.js'
 import { sampleSnapshots } from './sample.js?v=9'
 
-import { estimatedPurchase, interval, monthly } from './flow.js?v=9'
+import { estimatedPurchase, interval, monthly, recordFlows } from './flow.js?v=10'
 import { sum, computeTotals, annualReport, goldPosition, milestones, periodOf, monthsBetween, monthlyGrowth, balanceHistory } from './analysis.js?v=9'
 
 import { moneyWords, sparkPath, heatLevels, changeLabel } from './dashboard.js?v=6'
@@ -171,6 +171,7 @@ async function showApp() {
   birthYear.value = birthYear.defaultValue
   try { birthYear.value = localStorage.getItem(birthYearKey()) || birthYear.defaultValue } catch {}
   flowYear = null
+  byRecord = false
   $('#analysis-year').replaceChildren()
   $('#monthly-plan').value = ''
   $('#gold-price').value = ''
@@ -938,11 +939,19 @@ $('#add-expense').onclick = () => $('.description', addExpense()).focus()
 const moneyOrBlank = n => n == null ? '—' : vnd(n)
 const rate = r => r.income && r.saved != null ? 100 * r.saved / r.income : null
 const percent = n => n == null ? '—' : n.toLocaleString('vi-VN', { maximumFractionDigits: 1 }) + '%'
-function metrics(r) {
+function metricCell([label, value, key]) {
+  if (!key) return `<div class="label">${label}<strong>${value}</strong></div>`
+  return `<button type="button" class="label metric-link" data-chart="${key}" title="Xem biểu đồ ${label.toLowerCase()}">
+    ${label}<span aria-hidden="true">↗</span><strong>${value}</strong></button>`
+}
+
+function metrics(r, interactive = true) {
   return '<div class="metrics">' + [
-    ['Thu nhập', moneyOrBlank(r.income)], ['Chi tiêu', moneyOrBlank(r.spent)],
-    ['Tiết kiệm', moneyOrBlank(r.saved)], ['Tỷ lệ tiết kiệm', percent(rate(r))],
-  ].map(([label, value]) => `<div class="label">${label}<strong>${value}</strong></div>`).join('') + '</div>'
+    ['Thu nhập', moneyOrBlank(r.income), interactive && 'income'],
+    ['Chi tiêu', moneyOrBlank(r.spent), interactive && 'spent'],
+    ['Tiết kiệm', moneyOrBlank(r.saved), interactive && 'saved'],
+    ['Tỷ lệ tiết kiệm', percent(rate(r)), interactive && 'rate'],
+  ].map(metricCell).join('') + '</div>'
 }
 const extraSpent = r => sum(r.notes, n => n.unusual ? n.amount : 0)
 function purchaseHint(r) {
@@ -968,13 +977,41 @@ function previewFlow(s) {
     : 'Cần số dư của lần ghi trước để tính chi tiêu và tiết kiệm.'
   $('#sum-income').textContent = moneyOrBlank(r.income)
   $('#sum-extra').textContent = vnd(extraSpent(r))
-  $('#preview').innerHTML = metrics(r) +
+  $('#preview').innerHTML = metrics(r, false) +
     `<p class="hint">Mua tài sản ${previous ? moneyOrBlank(r.bought) : '—'} · Vốn vàng ${vnd(s.totals.goldCost)} · Lãi/lỗ vàng ${vnd(s.totals.gold - s.totals.goldCost)}</p>
      <p class="hint">${breakdown(r)}</p>
      <p class="hint">${previous ? purchaseHint({...r, missingPurchase:r.bought == null}) : ''}</p>`
 }
 
 let savingMode = 'monthly', flowRange = 12, flowYear = null
+let byRecord = false
+function focusFlowChart(key) {
+  const card = document.getElementById('plot-' + key)
+  const target = card || $('#flow-info')
+  target.tabIndex = -1
+  target.focus({preventScroll:true})
+  target.scrollIntoView({block:'start',behavior:matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth'})
+}
+
+document.addEventListener('click', event => {
+  const button = event.target.closest('[data-chart]')
+  if (!button) return
+  const key = button.dataset.chart
+  if (button.closest('#tab-analysis')) flowYear = Number($('#analysis-year').value)
+  if (button.closest('#tab-overview')) {
+    flowYear = null
+    flowRange = 12
+  }
+  byRecord = false
+  if (key === 'rate' || key === 'saved') savingMode = key === 'rate' ? 'rate' : 'monthly'
+  $$('dialog[open]').forEach(d => d.close())
+  // Let a fullscreen chart return its canvas before rebuilding the chart cards.
+  requestAnimationFrame(() => {
+    if ($('#tab-flow').classList.contains('active')) renderFlow()
+    else goto('flow')
+    focusFlowChart(key === 'rate' ? 'saved' : key)
+  })
+})
 const flowCharts = []
 const flowColors = { income:'#17966f', spent:'#df6472', saved:'#547ee0' }
 const sheet = $('#flow-sheet')
@@ -995,18 +1032,19 @@ for (const [id, step] of [['year-back',-1], ['flow-year',0], ['year-forward',1]]
   }
 }
 
-function flowDelta(value, before, isRate = false) {
+function flowDelta(value, before, isRate = false, record = false) {
+  const comparison = record ? 'lần ghi trước' : 'tháng trước'
   if (value == null || before == null) return 'Chưa đủ dữ liệu so sánh'
   const diff = value - before
-  if (!diff) return 'Bằng tháng trước'
+  if (!diff) return 'Bằng ' + comparison
   const sign = diff > 0 ? '+' : '−'
   const amount = isRate ? precisePct(Math.abs(diff)).replace('%',' điểm %')
     : before ? precisePct(100 * Math.abs(diff / before)) : vnd(Math.abs(diff))
-  return sign + amount + ' so với tháng trước'
+  return sign + amount + ' so với ' + comparison
 }
 
 function monthDetails(r, prev) {
-  const delta = flowDelta(r.spent, prev?.spent)
+  const delta = flowDelta(r.spent, prev?.spent, false, !!r.date)
   return `${metrics(r)}
     <p class="flow-breakdown">${breakdown(r)}</p><p class="hint">${purchaseHint(r)}</p>
     <p class="hint">Chi tiêu · ${delta}</p>
@@ -1015,7 +1053,7 @@ function monthDetails(r, prev) {
       ${(s.flow.incomes || []).map(i => escapeHtml(i.name || 'Thu nhập') + ' ' + vnd(i.amount)).join(' · ')}</div>
       ${(s.flow.notes || []).map(n => `<div class="ranked-note"><span>${n.date ? escapeHtml(fmtDate(n.date)) : ''}</span>
       <b>${escapeHtml(n.text || 'Khoản chi')}${n.unusual ? '' : ' (thông thường)'}</b><span>${vnd(n.amount)}</span></div>`).join('')}</div>`).join('')}
-    ${r.notes.length ? '' : '<p class="hint">Tháng này chưa có ghi chú chi tiêu.</p>'}`
+    ${r.notes.length ? '' : '<p class="hint">Chưa có ghi chú chi tiêu.</p>'}`
 }
 
 function editFlowRecord(event) {
@@ -1030,16 +1068,18 @@ function editFlowRecord(event) {
 $('#flow-details').onclick = editFlowRecord
 $('#sheet-content').onclick = editFlowRecord
 
+const pointLabel = r => r.date ? fmtDate(r.date) : monthLabel(r.month)
+
 function flowStats(rows, values, format, isRate, previous) {
   const stats = seriesStats(values)
   if (!stats) return '<p class="hint">Chưa đủ dữ liệu trong kỳ.</p>'
   const {latest, mean, maximum, peak} = stats
   return `<div class="flow-readout">
-    <div><span>${monthLabel(rows[latest].month)}</span><strong>${format(values[latest])}</strong></div>
-    <span>${flowDelta(values[latest], latest ? values[latest-1] : previous, isRate)}</span></div>
+    <div><span>${pointLabel(rows[latest])}</span><strong>${format(values[latest])}</strong></div>
+    <span>${flowDelta(values[latest], latest ? values[latest-1] : previous, isRate, !!rows[latest].date)}</span></div>
     <div class="flow-averages">
       <span>Trung bình <b>${format(mean)}</b></span>
-      <span>Cao nhất · ${monthLabel(rows[peak].month)} <b>${format(maximum)}</b></span>
+      <span>Cao nhất · ${pointLabel(rows[peak])} <b>${format(maximum)}</b></span>
     </div>`
 }
 
@@ -1166,7 +1206,12 @@ function renderFlow() {
   }
 
   if (onlyBalances) return
-  const labels = rows.map(r => monthLabel(r.month))
+  const points = byRecord ? recordFlows(state.snaps, rows[0].month, rows.at(-1).month) : rows
+  plotFlow(points, byRecord ? null : previous)
+}
+
+function plotFlow(rows, previous) {
+  const labels = rows.map(pointLabel)
   const series = (label, data, color) => ({ label, data, backgroundColor:color, borderColor:color,
     borderRadius:5, maxBarThickness:58, tension:.28, pointRadius:3, pointHoverRadius:5, borderWidth:0 })
   function plot(title, datasets, key, values, line = false) {
@@ -1176,6 +1221,7 @@ function renderFlow() {
     const before = saving && savingMode === 'sum' ? null : isRate && previous ? rate(previous) : previous?.[key]
     const card = document.createElement('div')
     card.className = 'card flow-plot'
+    card.id = 'plot-' + (key || 'comparison')
     card.style.setProperty('--series-color', flowColors[key] || cssVar('--accent'))
     card.innerHTML = `<div class="card-head"><h3>${title}</h3></div>
       ${values ? flowStats(rows,values,format,isRate,before) : '<p class="hint">Chọn tên đường để ẩn hoặc hiện từng chỉ số.</p>'}
@@ -1183,10 +1229,19 @@ function renderFlow() {
     $('#flow-charts').append(card)
     chartZoom($('.chart-box',card))
     $('.card-head',card).append($('.zoom-chart',card))
+    const granularity = document.createElement('button')
+    granularity.className = 'text-action granularity'
+    granularity.textContent = byRecord ? 'Xem theo tháng' : 'Xem từng lần ghi'
+    granularity.onclick = () => {
+      byRecord = !byRecord
+      renderFlow()
+      focusFlowChart(key || 'comparison')
+    }
+    $('.zoom-chart',card).before(granularity)
     if (saving) {
       const controls = document.createElement('div')
       controls.className = 'seg saving-modes'
-      for (const [mode,label] of [['monthly','Theo tháng'],['sum','Lũy kế'],['rate','Tỷ lệ %']]) {
+      for (const [mode,label] of [['monthly',byRecord ? 'Từng lần' : 'Theo tháng'],['sum','Lũy kế'],['rate','Tỷ lệ %']]) {
         const b = document.createElement('button')
         b.textContent = label
         b.classList.toggle('active', savingMode === mode)
@@ -1209,7 +1264,7 @@ function renderFlow() {
     options.scales.y.beginAtZero = true
     options.scales.x.offset = true
     options.scales.x.ticks.autoSkipPadding = 6
-    options.scales.x.ticks.callback = (_,i) => rows.length <= 12 && rows[0].month.slice(0,4) === rows.at(-1).month.slice(0,4)
+    options.scales.x.ticks.callback = (_,i) => !byRecord && rows.length <= 12 && rows[0].month.slice(0,4) === rows.at(-1).month.slice(0,4)
       ? 'T' + Number(rows[i].month.slice(5)) : labels[i]
     if (!line) {
       options.scales.x.stacked = options.scales.y.stacked = true
@@ -1239,7 +1294,7 @@ function renderFlow() {
       footer: items => {
         const i = items[0].dataIndex
         if (!values) return ''
-        if (isRate) return flowDelta(values[i],i ? values[i-1] : before,true)
+        if (isRate) return flowDelta(values[i],i ? values[i-1] : before,true,byRecord)
         return datasets.length > 1 ? 'Tổng ' + format(values[i]) : ''
       },
     }
@@ -1248,7 +1303,7 @@ function renderFlow() {
       const i = hits[0].index, r = rows[i]
       if (!r?.records.length) return
       $('#sheet-title').textContent = 'Dòng tiền · ' + labels[i]
-      $('#sheet-content').innerHTML = monthDetails(r,priorMonth(i))
+      $('#sheet-content').innerHTML = monthDetails(r,i ? rows[i-1] : previous)
       sheet.showModal()
       sheet.scrollTop = 0
     }
@@ -1298,8 +1353,7 @@ function goldTrendChart(canvas, snapshots) {
 }
 
 // ---------- Phân tích ----------
-const moneyStats = items => '<div class="metrics">' + items.map(([name, value]) =>
-  `<div class="label">${name}<strong>${value}</strong></div>`).join('') + '</div>'
+const moneyStats = items => '<div class="metrics">' + items.map(metricCell).join('') + '</div>'
 const changeMoney = n => `<span class="${n < 0 ? 'down' : 'up'}">${n > 0 ? '+' : ''}${vnd(n)}</span>`
 const precisePct = n => n == null ? '—' : n.toLocaleString('vi-VN', { maximumFractionDigits: 2 }) + '%'
 const monthName = month => 'Tháng ' + Number(month.slice(5, 7))
@@ -1376,7 +1430,7 @@ function showLiving(report) {
     $('#heat-notes').innerHTML = '<b>' + monthName(r.month) + '</b> · ' + (r.notes.map(n =>
       escapeHtml(n.text || 'Khoản chi') + ' ' + vnd(n.amount)).join(' · ') || 'Chưa có ghi chú')
     $('#living-summary').innerHTML = moneyStats([
-      ['Tổng chi', vnd(r.spent)], ['Ngoài kế hoạch', vnd(r.extra)],
+      ['Tổng chi', vnd(r.spent), 'spent'], ['Ngoài kế hoạch', vnd(r.extra)],
       ['Chi thường xuyên', moneyOrBlank(r.regular)], ['Thường xuyên / ngày', moneyOrBlank(r.daily)],
     ]) + (r.regular == null ? '<p class="warn">Chi tiêu âm hoặc tổng ghi chú vượt chi tiêu. Kiểm tra lại các khoản trong tháng.</p>' :
       '<p class="hint">Chi thường xuyên là tổng chi trừ các khoản ngoài kế hoạch đã ghi chú. Trung bình ngày tính theo số ngày của tháng.</p>')
@@ -1445,7 +1499,7 @@ function showAnnual(r) {
   $('#report-period').textContent = fmtDate(r.start.date) + ' – ' + fmtDate(r.end.date)
   const delta = value => r.hasBaseline ? changeMoney(value) : '—'
   $('#annual-summary').innerHTML = moneyStats([
-    ['Thu nhập', moneyOrBlank(r.income)], ['Chi tiêu', moneyOrBlank(r.spent)], ['Tiết kiệm', moneyOrBlank(r.saved)],
+    ['Thu nhập', moneyOrBlank(r.income), 'income'], ['Chi tiêu', moneyOrBlank(r.spent), 'spent'], ['Tiết kiệm', moneyOrBlank(r.saved), 'saved'],
     [r.goldEstimated ? 'Mua vàng (ước tính)' : 'Mua vàng', r.hasBaseline ? moneyOrBlank(r.goldBought) : '—'],
     ['Tài sản cuối kỳ', vnd(r.closing.total)], ['Thay đổi tài sản', delta(r.growth)],
     ['Thay đổi lãi/lỗ chưa chốt', delta(r.market)],

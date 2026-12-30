@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { interval, monthly } from '../js/flow.js'
+import { interval, monthly, recordFlows } from '../js/flow.js'
 
 const start = { date: '2026-11-30', cash: [{amount: 50000000}], gold: [{name:'SJC',chi:3,price:12000000,cost:10000000}] }
 const end = {
@@ -41,3 +41,11 @@ for (const price of [100, 20000000, 1e9]) {
   assert.equal(monthly([start,incomplete])[0].saved,null)
 }
 assert.equal(interval(start,{...end,gold:[]}).quantityFell,true)
+
+const points = recordFlows([start,end,close], '2026-12','2026-12')
+assert.deepEqual(points.map(r => r.date), ['2026-12-25','2027-01-01'])
+assert.deepEqual(points.map(r => r.income), [30000000,0])
+assert.deepEqual(points.map(r => r.spent), [15000000,2000000])
+assert.equal(points.reduce((n,r) => n + r.saved, 0), december.saved)
+assert.equal(points[1].records[0],close)
+assert.equal(recordFlows([start,end,close],'2027-01','2027-01').length,0)

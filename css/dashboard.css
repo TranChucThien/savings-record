@@ -256,3 +256,23 @@ body:has(dialog[open]) { overflow:hidden; }
 }
 @keyframes slide-in { from { transform:translateY(100%); } to { transform:translateY(0); } }
 @media(prefers-reduced-motion:reduce) { #flow-sheet[open] { animation:none; } }
+
+.metric-link {
+  display:block; width:100%; min-width:0; border:1px solid var(--border); border-radius:12px;
+  background:var(--surface-2); text-align:left; padding:12px; cursor:pointer;
+  transition:border-color .15s, box-shadow .15s;
+}
+.metric-link span { float:right; color:var(--accent); font-size:14px; }
+.metric-link:hover, #overview-metrics .metric-link:hover, .flow-plot:focus {
+  border-color:var(--accent); box-shadow:0 0 0 2px color-mix(in srgb,var(--accent) 14%,transparent);
+}
+.flow-plot { scroll-margin-top:8px; }
+.flow-plot:focus { outline:none; }
+.flow-plot .card-head h3 { flex:1 1 auto; }
+.flow-plot .granularity { padding:6px 0; white-space:nowrap; }
+@media(max-width:500px) {
+  .flow-plot .card-head { gap:6px; }
+  .flow-plot .granularity { font-size:12px; }
+  .metric-link { padding:10px; }
+  .metric-link strong { overflow-wrap:anywhere; }
+}
