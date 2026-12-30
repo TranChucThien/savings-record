@@ -102,3 +102,26 @@ export function balanceHistory(snaps, first, last) {
   })
   return { snapshots, intervals }
 }
+
+// Count only increases observed between records. The first holding is a baseline.
+export function goldHistory(snaps, year) {
+  const purchases = [], points = []
+  let quantity = 0, amount = 0
+  snaps.forEach((snapshot, index) => {
+    if (periodOf(snapshot).slice(0, 4) !== year) return
+    points.push({ date:snapshot.date, chi:sum(snapshot.gold, r => r.chi || 0) })
+    if (!index) return
+    const prior = [...(snaps[index-1].gold || [])]
+    for (const row of snapshot.gold || []) {
+      const match = prior.findIndex(r => r.name === row.name)
+      const base = match < 0 ? null : prior.splice(match, 1)[0]
+      const chi = row.chi - (base?.chi || 0)
+      if (!(chi > 0)) continue
+      const {bought, estimated} = purchaseSummary({gold:base ? [base] : []}, {gold:[row]}, 'gold')
+      purchases.push({ date:snapshot.date, name:row.name, chi, amount:bought, estimated })
+      quantity += chi
+      amount = amount == null || bought == null ? null : amount + bought
+    }
+  })
+  return { points, purchases:purchases.reverse(), quantity, amount }
+}

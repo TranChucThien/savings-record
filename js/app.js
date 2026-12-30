@@ -5,7 +5,8 @@ import {
 import { sampleSnapshots } from './sample.js?v=9'
 
 import { estimatedPurchase, interval, monthly, recordFlows } from './flow.js?v=10'
-import { sum, computeTotals, annualReport, goldPosition, milestones, periodOf, monthsBetween, monthlyGrowth, balanceHistory } from './analysis.js?v=9'
+import { sum, computeTotals, annualReport, goldPosition, milestones, periodOf, monthsBetween, monthlyGrowth, balanceHistory, goldHistory } from './analysis.js?v=11'
+import { compareAccounts, amountWarnings } from './entry.js?v=11'
 
 import { moneyWords, sparkPath, heatLevels, changeLabel } from './dashboard.js?v=6'
 
@@ -158,7 +159,8 @@ async function offerUpload() {
 async function showApp() {
   const u = state.user
   $('#login').classList.add('hidden')
-  $('#app').classList.remove('hidden')
+  $('#app').classList.add('hidden')
+  $('#loading').classList.remove('hidden')
   $('#mode-badge').textContent = u ? 'Cloud' : 'Trên máy'
   $('#mode-badge').className = 'badge ' + (u ? 'badge-cloud' : 'badge-local')
   $('#mode-badge').title = u ? 'Đang lưu trên Firestore: ' + (u.email || '') : 'Đang lưu trong trình duyệt này'
@@ -175,13 +177,26 @@ async function showApp() {
   $('#analysis-year').replaceChildren()
   $('#monthly-plan').value = ''
   $('#gold-price').value = ''
+  draftDirty = false
+  $('#draft-status').textContent = ''
+  state.snaps = []
+  state.settings = {}
   await reload()
+  if (state.user !== u) return
   resetForm()
+  restoreDraft()
+  $('#app').classList.remove('hidden')
+  hideLoading()
+  renderCharts()
 }
 
 async function reload() {
   try {
-    ;[state.snaps, state.settings] = await Promise.all([listSnapshots(uid()), getSettings(uid())])
+    const owner = uid()
+    const [snapshots,settings] = await Promise.all([listSnapshots(owner), getSettings(owner)])
+    if (owner !== uid()) return
+    state.snaps = snapshots
+    state.settings = settings
   } catch (e) {
     console.error(e)
     toast('Không tải được dữ liệu: ' + (e.code || e.message))
@@ -606,6 +621,106 @@ function renderReminder() {
 }
 
 // ---------- Entry form ----------
+// Preserve partially typed fields, including empty amounts and order, separately
+// from saved records. A draft is local to this browser and signed-in account.
+const entryGroups = ['rows-cash','rows-gold','rows-stocks','income','expenses']
+const draftKey = () => 'sr-entry-v1:' + (uid() || 'guest')
+let draftDirty = false
+const deletedRows = []
+
+function saveDraft() {
+  draftDirty = true
+  const draft = { editing:state.editing, date:$('#f-date').value, month:$('#period').value, note:$('#f-note').value }
+  for (const group of entryGroups) {
+    draft[group] = $$('#' + group + ' .row').map(row => ({
+      values: $$('input',row).map(el => el.value),
+      regular: row.dataset.kind === 'regular', manual: !!row.dataset.manualCost,
+    }))
+  }
+  try {
+    localStorage.setItem(draftKey(),JSON.stringify(draft))
+    $('#draft-status').textContent = 'Đã lưu nháp trên trình duyệt này · Chưa lưu vào lịch sử'
+  } catch {
+    $('#draft-status').textContent = 'Không lưu được bản nháp. Hãy lưu ghi nhận trước khi đóng trang.'
+  }
+}
+
+function clearDraft() {
+  try { localStorage.removeItem(draftKey()) } catch {}
+  draftDirty = false
+  $('#draft-status').textContent = ''
+}
+
+function restoreDraft() {
+  let draft
+  try { draft = JSON.parse(localStorage.getItem(draftKey())) } catch { return }
+  if (!draft || !entryGroups.every(group => Array.isArray(draft[group]))) return
+  state.editing = draft.editing && state.snaps.some(s => s.date === draft.editing) ? draft.editing : null
+  $('#f-date').value = draft.date
+  $('#period').value = draft.month
+  $('#f-note').value = draft.note
+  $('#legacy-note').classList.toggle('hidden',!draft.note)
+  for (const group of entryGroups) {
+    $('#' + group).replaceChildren()
+    for (const item of draft[group]) {
+      const row = group === 'income' ? addIncome() : group === 'expenses'
+        ? addExpense({ unusual:!item.regular }) : addRow(group.slice(5))
+      $$('input', row).forEach((el,i) => { el.value = item.values[i] ?? '' })
+      if (item.manual) row.dataset.manualCost = '1'
+      if ($('.paid',row)) autoCost(row,true)
+      if (group === 'expenses') validateExpense(row)
+    }
+  }
+  draftDirty = true
+  $('#entry-title').textContent = state.editing ? 'Sửa ghi nhận ' + fmtDate(state.editing) : 'Ghi nhận mới'
+  $('#draft-status').textContent = 'Đã khôi phục bản nháp trên máy. Chọn Làm lại để bỏ nháp.'
+  checkDate()
+  updateSums()
+}
+
+function mayReplaceDraft() {
+  return !draftDirty || confirm('Bỏ bản nháp hiện tại? Các thay đổi chưa lưu sẽ mất.')
+}
+
+function bindDelete(row) {
+  $('.del',row).onclick = () => {
+    deletedRows.push({ row, parent:row.parentNode, next:row.nextSibling })
+    row.remove()
+    $('#undo-area').classList.remove('hidden')
+    updateSums()
+    saveDraft()
+  }
+}
+$('#check-amounts').onclick = () => $('#entry-warnings').scrollIntoView({block:'center'})
+$('#undo-row').onclick = () => {
+  const deleted = deletedRows.pop()
+  if (!deleted) return
+  const {row,parent,next} = deleted
+  parent.insertBefore(row,next?.parentNode === parent ? next : null)
+  if ($('.paid',row)) autoCost(row,true)
+  $('#undo-area').classList.toggle('hidden',!deletedRows.length)
+  updateSums()
+  saveDraft()
+}
+
+function showAccountChanges(previous, record) {
+  const rows = $$('#rows-cash .row')
+  const changes = compareAccounts(previous?.cash,rows.map(row => ({
+    name:$('.name',row).value, amount:parseMoney($('.amount',row).value),
+  })))
+  rows.forEach((row,i) => {
+    const info = $('.account-difference',row)
+    const change = changes[i]
+    info.innerHTML = !previous ? '' : change
+      ? `Lần trước ${vnd(change.before)} · ${changeMoney(change.difference)}`
+      : 'Chưa có số dư cùng tên ở lần trước'
+  })
+  const warnings = amountWarnings(previous,record)
+  $('#entry-warnings').textContent = warnings.length ? 'Kiểm tra lại số tiền trước khi lưu. ' + warnings.join(' · ') : ''
+  $('#entry-warnings').classList.toggle('hidden',!warnings.length)
+  $('#check-amounts').classList.toggle('hidden',!warnings.length)
+}
+
 function addRow(kind, data = {}) {
   const node = $('#tpl-' + kind).content.firstElementChild.cloneNode(true)
   const name = $('.name', node)
@@ -618,7 +733,8 @@ function addRow(kind, data = {}) {
     $('.price', node).value = fmtMoneyInput(data.price)
     $('.cost', node).value = fmtMoneyInput(cost)
   }
-  $('.del', node).onclick = () => { node.remove(); updateSums() }
+  if (kind === 'cash') node.insertAdjacentHTML('beforeend','<small class="account-difference"></small>')
+  bindDelete(node)
   $('#rows-' + kind).appendChild(node)
   if (kind !== 'cash') {
     if (state.editing) {
@@ -657,6 +773,7 @@ $('#entry-form').addEventListener('input', (e) => {
     if (!el.matches('.price') || (!previousRecord() && !state.editing)) autoCost(row)
   }
   updateSums()
+  saveDraft()
 })
 
 function previousRecord() {
@@ -746,6 +863,7 @@ function updateSums() {
   const record = readForm()
   const t = record.totals
   previewFlow(record)
+  showAccountChanges(previousRecord(),record)
   for (const c of CATS) $('#sum-' + c.key).textContent = t[c.key] ? vnd(t[c.key]) : ''
   $('#sum-total').textContent = vnd(t.total)
   const prior = state.snaps.filter(s => s.date !== state.editing && s.date.slice(0,7) < record.date.slice(0,7)).at(-1)
@@ -759,6 +877,8 @@ function checkDate() {
 }
 
 function fillForm(snap, date) {
+  deletedRows.length = 0
+  $('#undo-area').classList.add('hidden')
   for (const k of ['cash', 'gold', 'stocks']) $('#rows-' + k).innerHTML = ''
   $('#f-date').value = date
   const flow = state.editing ? snap?.flow : null
@@ -787,23 +907,48 @@ function resetForm() {
   state.editing = null
   fillForm(state.snaps.at(-1), today())
 }
-$('#btn-reset').onclick = resetForm
+$('#btn-reset').onclick = () => {
+  if (!mayReplaceDraft()) return
+  clearDraft()
+  resetForm()
+}
+
+function editRecord(date) {
+  if (draftDirty && state.editing === date) return goto('entry')
+  if (!mayReplaceDraft()) return
+  clearDraft()
+  state.editing = date
+  fillForm(state.snaps.find(s => s.date === date),date)
+  goto('entry')
+}
 
 $('#entry-form').onsubmit = async (e) => {
   e.preventDefault()
   const s = readForm()
   if (!s.date) return toast('Chọn ngày ghi nhận')
   if (!s.totals.total && !s.flow) return toast('Chưa nhập số liệu nào')
-  if (s.date !== state.editing && state.snaps.some(r => r.date === s.date) &&
-      !confirm('Ghi đè toàn bộ số dư, thu nhập và ghi chú đã lưu của ngày này?')) return
+  const replacing = state.snaps.some(r => r.date === s.date)
+  const moving = state.editing && state.editing !== s.date
+  if (replacing || moving) {
+    const text = [
+      replacing && `Ghi đè số dư, thu nhập và ghi chú ngày ${fmtDate(s.date)}?`,
+      moving && `Bản cũ ngày ${fmtDate(state.editing)} sẽ được chuyển sang ${fmtDate(s.date)}.`,
+    ].filter(Boolean).join('\n')
+    if (!confirm(text)) return
+  }
   const btn = $('#btn-save')
+  const owner = uid(), originalDate = state.editing
   btn.disabled = true
+  $('#entry-form').inert = true
   try {
-    await saveSnapshot(uid(), s)
+    await saveSnapshot(owner, s)
     // Changing the date while editing moves the record
-    if (state.editing && state.editing !== s.date) await deleteSnapshot(uid(), state.editing)
+    if (moving) await deleteSnapshot(owner, originalDate)
+    if (owner !== uid()) return
+    clearDraft()
     toast('Đã lưu ✓')
     await reload()
+    if (owner !== uid()) return
     resetForm()
     goto('overview')
   } catch (err) {
@@ -811,6 +956,7 @@ $('#entry-form').onsubmit = async (e) => {
     toast('Lỗi khi lưu: ' + (err.code || err.message))
   } finally {
     btn.disabled = false
+    syncPrivacy()
   }
 }
 
@@ -849,9 +995,7 @@ function renderHistory() {
     </tr>`
   }).join('')
   $$('[data-edit]').forEach((b) => (b.onclick = () => {
-    state.editing = b.dataset.edit
-    fillForm(state.snaps.find((s) => s.date === b.dataset.edit), b.dataset.edit)
-    goto('entry')
+    editRecord(b.dataset.edit)
   }))
   $$('[data-del]').forEach((b) => (b.onclick = async () => {
     if (!confirm(`Xoá ghi nhận ngày ${fmtDate(b.dataset.del)}?`)) return
@@ -881,7 +1025,7 @@ async function importSnapshots(data, ask = true) {
   for (const s of data) await saveSnapshot(uid(), { ...s, totals: computeTotals(s) })
   toast(`Đã nhập ${data.length} ghi nhận`)
   await reload()
-  resetForm()
+  if (!draftDirty) resetForm()
 }
 
 $$('.f-import').forEach((input) => (input.onchange = async (e) => {
@@ -903,9 +1047,16 @@ function addIncome(source = {}) {
   $('.name', row).placeholder = 'Nguồn thu (lương, thưởng…)'
   $('.name', row).value = source.name || ''
   $('.amount', row).value = source.amount === 0 ? '0' : fmtMoneyInput(source.amount)
-  $('.del', row).onclick = () => { row.remove(); updateSums() }
+  bindDelete(row)
   $('#income').append(row)
   return row
+}
+
+function validateExpense(row) {
+  if (row.dataset.kind === 'regular') return
+  const description = $('.description',row), amount = $('.amount',row)
+  description.setCustomValidity(amount.value && !description.value.trim() ? 'Nhập lý do chi.' : '')
+  amount.required = !!description.value.trim()
 }
 
 function addExpense(note = {}) {
@@ -922,19 +1073,20 @@ function addExpense(note = {}) {
     row.dataset.kind = 'regular'
     row.insertAdjacentHTML('beforeend', '<span class="legacy">Ghi chú cũ · Chi thông thường</span>')
   }
-  const description = $('.description', row), amount = $('.amount', row)
-  amount.setAttribute('aria-label', 'Số tiền chi')
-  row.addEventListener('input', () => {
-    if (row.dataset.kind === 'regular') return
-    description.setCustomValidity(amount.value && !description.value.trim() ? 'Nhập lý do chi.' : '')
-    amount.required = !!description.value.trim()
-  })
-  $('.del', row).onclick = () => { row.remove(); updateSums() }
+  $('.amount',row).setAttribute('aria-label','Số tiền chi')
+  row.addEventListener('input', () => validateExpense(row))
+  bindDelete(row)
   $('#expenses').append(row)
   return row
 }
 $('#add-income').onclick = () => $('.name', addIncome()).focus()
 $('#add-expense').onclick = () => $('.description', addExpense()).focus()
+$('#entry-form').addEventListener('click', event => {
+  if (event.target.closest('[data-add],#add-income,#add-expense')) {
+    updateSums()
+    saveDraft()
+  }
+})
 
 const moneyOrBlank = n => n == null ? '—' : vnd(n)
 const rate = r => r.income && r.saved != null ? 100 * r.saved / r.income : null
@@ -1061,9 +1213,7 @@ function editFlowRecord(event) {
   if (!button) return
   sheet.close()
   document.querySelector('.chart-dialog')?.close()
-  state.editing = button.dataset.record
-  fillForm(state.snaps.find(s => s.date === state.editing), state.editing)
-  goto('entry')
+  editRecord(button.dataset.record)
 }
 $('#flow-details').onclick = editFlowRecord
 $('#sheet-content').onclick = editFlowRecord
@@ -1517,7 +1667,42 @@ function showAnnual(r) {
     '<p class="hint">Chưa có khoản ngoài kế hoạch nào trong năm.</p>'
 }
 
+function showGoldHistory(year) {
+  const { points, purchases, quantity, amount } = goldHistory(state.snaps, year)
+  const units = n => n.toLocaleString('vi-VN',{ maximumFractionDigits:6 }) + ' chỉ'
+  const estimated = purchases.some(p => p.estimated)
+  $('#purchase-year').textContent = year
+  $('#purchase-stats').innerHTML = moneyStats([
+    ['Mua thêm trong năm',units(quantity)],
+    [estimated ? 'Tổng tiền (ước tính)' : 'Tổng tiền mua',moneyOrBlank(amount)],
+    ['Đang giữ cuối kỳ',units(points.at(-1).chi)],
+  ])
+  $('#gold-method').textContent = 'Ngày hiển thị là ngày ghi nhận. Số dư đầu tiên làm mốc. Chỉ tính phần tăng của từng loại vàng giữa hai lần ghi.' +
+    (estimated ? ' Giá ước tính dựa trên chênh lệch tổng giá vốn.' : '') +
+    (amount == null ? ' Thiếu tiền mua hoặc giá vốn nên chưa thể cộng đủ tổng tiền.' : '')
+  $('#gold-purchases').innerHTML = purchases.map(p => `
+    <div class="purchase-item">
+      <div><b>${escapeHtml(p.name || 'Vàng')} · +${units(p.chi)}</b><small>${fmtDate(p.date)}</small></div>
+      <div><b>${moneyOrBlank(p.amount)}</b><small>${p.amount == null ? 'Chưa rõ giá mua' : vnd(p.amount / p.chi) + '/chỉ'}</small></div>
+      <span class="purchase-tag">${p.amount == null ? 'Thiếu dữ liệu' : p.estimated ? 'Ước tính' : 'Đã ghi tiền mua'}</span>
+    </div>`).join('') || '<p class="muted">Chưa ghi nhận lần mua thêm nào trong năm.</p>'
+  const box = $('#gold-quantity')
+  box.hidden = !window.Chart || !points.some(p => p.chi > 0)
+  if (box.hidden) return
+  const options = baseOptions()
+  options.scales.y.beginAtZero = true
+  options.scales.y.ticks.callback = units
+  options.plugins.tooltip.callbacks = {label:c => units(c.parsed.y)}
+  charts.quantity = new Chart($('canvas',box), {type:'line',options,data:{
+    labels:points.map(p => fmtDate(p.date)),
+    datasets:[{label:'Số chỉ đang giữ',data:points.map(p => p.chi),stepped:true,fill:true,
+      borderColor:cssVar('--s2'), backgroundColor:cssVar('--s2')+'22',borderWidth:2,pointRadius:4}],
+  }})
+}
+
 function renderAnalysis() {
+  charts.quantity?.destroy()
+  charts.quantity = null
   charts.gold?.destroy()
   charts.gold = null
   charts.living?.destroy()
@@ -1537,6 +1722,7 @@ function renderAnalysis() {
   showLiving(report)
   showGold(report.end)
   showGoldTrend(selector.value)
+  showGoldHistory(selector.value)
 }
 $('#analysis-year').onchange = () => {
   $('#monthly-plan').value = ''
@@ -1547,7 +1733,7 @@ $('#analysis-year').onchange = () => {
 // ---------- Navigation, privacy and chart controls ----------
 function syncPrivacy() {
   const hidden = document.documentElement.classList.contains('private')
-  $('#entry-form').inert = hidden
+  $('#entry-form').inert = hidden || $('#btn-save').disabled
   $('#goal-form').inert = hidden
   const label = hidden ? 'Hiện số tiền' : 'Ẩn số tiền'
   $('#privacy').setAttribute('aria-pressed', String(hidden))

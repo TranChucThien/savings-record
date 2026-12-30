@@ -43,6 +43,13 @@ Web app ghi lại tài sản theo thời gian: **ngân hàng**, **vàng** (số 
 - Vàng dùng giá ghi nhận cuối kỳ. Giá thử áp dụng cho toàn bộ số chỉ và không ghi vào lịch sử. Nếu thiếu giá vốn, ứng dụng dùng giá tại lần ghi như trên Tổng quan.
 - Chạy kiểm thử bằng `node --experimental-default-type=module tests/analysis.mjs`.
 
+## Lịch sử mua vàng và bản nháp
+
+- Trong Phân tích, chọn năm để xem lượng vàng đang giữ từng ngày ghi nhận và các lần mua thêm. Ngày hiển thị là ngày ghi nhận. Lần đầu làm mốc số dư. Tăng ròng được tính riêng theo tên từng loại vàng, nên không tách được các giao dịch mua và bán giữa hai mốc.
+- Mỗi trình duyệt lưu một bản nháp Ghi nhận cho mỗi tài khoản và một bản riêng cho khách. Bản nháp không đồng bộ lên Cloud, không nằm trong file xuất. Lưu thành công hoặc xác nhận Làm lại sẽ bỏ nháp.
+- Trong lúc nhập, Hoàn tác khôi phục lần lượt các dòng vừa xóa trước khi tải lại trang. Đối chiếu số dư theo tên tài khoản. Cảnh báo nếu số tiền từ 1 tỷ đồng hoặc tăng ít nhất 5 lần với mức chênh từ 1 triệu. Cảnh báo không chặn lưu. Ứng dụng hỏi trước khi ghi đè hoặc chuyển ngày của bản ghi cũ.
+- Kiểm thử bằng `node --experimental-default-type=module tests/entry.mjs`.
+
 ## Giao diện
 
 - Bấm biểu tượng mắt để làm mờ số tiền trên các tab. Lựa chọn được lưu trên trình duyệt. Đây là chế độ che màn hình, dữ liệu lưu và file xuất vẫn giữ nguyên.

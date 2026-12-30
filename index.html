@@ -10,7 +10,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='22' fill='%231baf7a'/><path d='M22 70 L42 48 L56 60 L78 32' stroke='white' stroke-width='9' fill='none' stroke-linecap='round' stroke-linejoin='round'/></svg>" />
   <link rel="stylesheet" href="css/style.css?v=6" />
-  <link rel="stylesheet" href="css/dashboard.css?v=10" />
+  <link rel="stylesheet" href="css/dashboard.css?v=11" />
   <script>
     try { if (localStorage.getItem("sr-private") === "1") document.documentElement.classList.add("private") } catch {}
     try { const t = localStorage.getItem('sr-theme'); if (t) document.documentElement.dataset.theme = t } catch (e) {}
@@ -258,6 +258,13 @@
             </div>
           </section>
           <section class="card">
+            <div class="card-head"><h3>Lịch sử mua vàng</h3><span class="label" id="purchase-year"></span></div>
+            <div id="purchase-stats"></div>
+            <div class="chart-box" id="gold-quantity"><canvas aria-label="Số chỉ vàng đang giữ qua từng lần ghi"></canvas></div>
+            <p class="hint" id="gold-method"></p>
+            <div id="gold-purchases"></div>
+          </section>
+          <section class="card">
             <h3>Thu nhập và chi tiêu nổi bật</h3>
             <div id="annual-highlights"></div>
             <h4>10 khoản chi ngoài kế hoạch lớn nhất</h4>
@@ -303,6 +310,7 @@
               <input type="date" id="f-date" required />
             </label>
           </div>
+          <div id="draft-status" class="hint" role="status"></div>
           <p id="date-warn" class="warn hidden">Ngày này đã có dữ liệu — lưu sẽ ghi đè bản cũ.</p>
 
           <fieldset class="group">
@@ -345,9 +353,14 @@
           </fieldset>
           <div id="preview" aria-live="polite"></div>
 
+          <div id="entry-warnings" class="warn hidden" role="status"></div>
           <div class="form-foot">
+            <div id="undo-area" class="hidden"><span>Đã xóa dòng</span>
+              <button id="undo-row" type="button" class="text-action">Hoàn tác</button>
+            </div>
             <div>
               <div class="label">Tổng cộng</div>
+              <button id="check-amounts" type="button" class="hidden text-action">Kiểm tra số tiền ↓</button>
               <div class="form-total" id="sum-total">0 ₫</div>
               <div id="entry-diff"></div>
             </div>
@@ -429,6 +442,6 @@
     </div>
   </template>
 
-  <script type="module" src="js/app.js?v=10"></script>
+  <script type="module" src="js/app.js?v=11"></script>
 </body>
 </html>

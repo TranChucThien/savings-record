@@ -176,7 +176,7 @@ body:has(dialog[open]) { overflow:hidden; }
   .form-foot { gap:6px; padding:8px 0 18px; }
   .form-foot .label { display:none; }
   .form-total { font-size:19px; }
-  .form-foot > div:first-child { display:flex; align-items:center; justify-content:space-between; width:100%; gap:10px; }
+  .form-foot > div:has(#sum-total) { display:flex; align-items:center; justify-content:space-between; width:100%; gap:10px; }
   #entry-diff { text-align:right; font-size:11px; }
   .filters { justify-content:space-between; }
   .seg button { padding:6px 9px; }
@@ -275,4 +275,29 @@ body:has(dialog[open]) { overflow:hidden; }
   .flow-plot .granularity { font-size:12px; }
   .metric-link { padding:10px; }
   .metric-link strong { overflow-wrap:anywhere; }
+}
+
+/* Lịch sử vàng và nhập liệu */
+#gold-quantity { height:210px; }
+#gold-method { margin-bottom:10px; }
+.purchase-item { display:grid; grid-template-columns:1fr 1fr auto; gap:8px 16px; align-items:center; border-top:1px solid var(--border); padding:14px 0; font-size:14px; overflow-wrap:anywhere; }
+.purchase-item div:nth-child(2) { text-align:right; }
+.purchase-item small { display:block; color:var(--muted); margin-top:4px; }
+.purchase-tag { background:var(--surface-2); color:var(--text-2); padding:4px 9px; font-size:12px; border-radius:8px; }
+.account-difference { grid-column:1/-1; color:var(--text-2); }
+.account-difference:empty, #draft-status:empty { display:none; }
+#draft-status { color:var(--accent); }
+#undo-area { flex:1 0 100%; display:flex; align-items:center; justify-content:space-between; font-size:13px; }
+#undo-row { padding:6px 10px; }
+.private :is(#gold-purchases,.account-difference,#entry-warnings) { filter:blur(9px); pointer-events:none; user-select:none; }
+@media(max-width:650px) {
+  .purchase-item { grid-template-columns:1fr 1fr; font-size:13px; }
+  .purchase-tag { grid-column:1/-1; justify-self:start; }
+  .form-foot:has(#undo-area:not(.hidden)) { gap:4px; }
+}
+
+#check-amounts { color:var(--warn-ink); background:var(--warn-bg); border-radius:8px; padding:4px 6px; font-size:12px; }
+@media(max-width:680px) {
+  .form-foot > div:has(#sum-total) { flex-wrap:wrap; gap:4px; }
+  #check-amounts { order:1; width:100%; }
 }
